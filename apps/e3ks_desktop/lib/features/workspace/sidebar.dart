@@ -4,7 +4,7 @@
 /// الملفّ الذي تعمل عليه، ثم حقائقه. والشجرة تملأ ما كان فراغًا بينهما.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/l10n_extensions.dart';
@@ -23,7 +23,7 @@ class Sidebar extends StatelessWidget {
 
   final WorkspaceStore store;
   final VoidCallback onAddFiles;
-  final VoidCallback onAddFolder;
+  final VoidCallback? onAddFolder;
 
   /// نافذة ضيّقة: **الشريط يضيق ولا يُطوى**.
   ///

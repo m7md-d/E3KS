@@ -5,3 +5,5 @@ template-arb-file: app_ar.arb
 output-localization-file: app_localizations.dart
 output-class: L
 nullable-getter: false
+# قالب gen-l10n في Flutter 3.50 ما يزال يستورد GlobalMaterialLocalizations من flutter_localizations.
+header: "// ignore_for_file: deprecated_member_use"

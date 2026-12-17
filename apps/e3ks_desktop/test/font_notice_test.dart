@@ -11,8 +11,11 @@ import 'package:e3ks_desktop/data/font_fetcher.dart';
 import 'package:e3ks_desktop/data/font_service.dart';
 import 'package:e3ks_desktop/features/preview/font_notice.dart';
 import 'package:e3ks_desktop/l10n/app_localizations.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -115,9 +118,13 @@ void main() {
   testWidgets('خطّ يضيفه المستخدم يرفع تعذّره', (tester) async {
     // أقصر طريق إلى معاينة صادقة حين لا يكون الخطّ على الشبكة أصلًا.
     await fonts.resolveAll(['Frutiger']);
+    await tester.pumpWidget(harness(fonts));
     expect(fonts.missing, hasLength(1));
 
-    final added = await fonts.addFromFile(_ttfNamed('Frutiger'));
+    final added = await tester.runAsync(
+      () => fonts.addFromFile(_ttfNamed('Frutiger')),
+    );
+    await tester.pumpAndSettle();
 
     expect(added, equals('Frutiger'));
     expect(fonts.missing, isEmpty);

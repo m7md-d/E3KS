@@ -256,5 +256,47 @@ void main() {
       expect(store.planFor(0).colors, isNot(contains(_a)));
       expect(store.planFor(0).colors[_c], equals(_b));
     });
+
+    test(
+      'الهوية العامّة تطبّق قواعد map الصريحة لألوان الملفات الأخرى',
+      () async {
+        final bytesA = Uint8List.fromList(File(_demo).readAsBytesSync());
+        final docA = store.documentAt(0)!;
+        final colorA = docA.report!.contentColors.first.color;
+        final onlyInB = hex('#12AB34');
+        final bytesB =
+            (restyle(bytesA, StylePlan(colors: {colorA: onlyInB}))
+                    as Ok<RestyleOutcome>)
+                .value
+                .bytes;
+
+        final multi = WorkspaceStore();
+        await multi.open('/set/a.docx', 'a.docx', bytesA);
+        await multi.open('/set/b.docx', 'b.docx', bytesB);
+        multi.selectDocument(0);
+
+        multi.applyIdentity(
+          Identity(name: 'مجموعة', map: {colorA: _b, onlyInB: _c}),
+          EditScope.general,
+        );
+        expect(multi.planFor(0).colors[colorA], equals(_b));
+        expect(multi.planFor(1).colors[onlyInB], equals(_c));
+      },
+    );
+
+    test('رفع كل العلامات بالوضع العام لا يمسح علامات ملفات أخرى', () {
+      final otherMark = TextMark(MarkKind.highlight, 'magenta');
+      store.liftMark(otherMark, true, EditScope.general);
+      store.selectDocument(1);
+      store.liftAllMarks(true, EditScope.general);
+      expect(store.planFor(0).removeMarks, contains(otherMark));
+    });
+
+    test('إعادة فتح مسار مفتوح ينتقل إليه فورًا بلا إعادة تحليل', () async {
+      store.selectDocument(1);
+      await store.open('$_demo#1', 'أول.docx', Uint8List(0));
+      expect(store.failure, isNull);
+      expect(store.activeIndex, equals(0));
+    });
   });
 }

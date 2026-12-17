@@ -8,7 +8,7 @@ import 'package:e3ks_desktop/app/theme.dart';
 import 'package:e3ks_desktop/data/openable_files.dart';
 import 'package:e3ks_desktop/features/preview/document_paper.dart';
 import 'package:e3ks_engine/e3ks_engine.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 16:9 بالنقاط، بلا هوامش — كما تقرأها `PptxPreviewExtractor`.

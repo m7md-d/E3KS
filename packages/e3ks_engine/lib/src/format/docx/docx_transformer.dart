@@ -98,13 +98,43 @@ final class _TransformState {
   }
 
   void _visitDrawingElement(XmlElement element) {
-    if (element.name.local != 'srgbClr') return;
-    final current = HexColor.tryParse(element.getAttribute('val'));
-    if (current == null) return;
-    final target = plan.colors[current];
-    if (target == null) return;
-    element.setAttribute('val', target.ooxmlValue);
-    _countColor(current);
+    switch (element.name.local) {
+      case 'srgbClr':
+        final current = HexColor.tryParse(element.getAttribute('val'));
+        if (current == null) return;
+        final target = plan.colors[current];
+        if (target == null) return;
+        element.setAttribute('val', target.ooxmlValue);
+        _countColor(current);
+      case 'latin' || 'cs' || 'ea':
+        // خطوط DrawingML — ومنها `word/theme/theme1.xml` — تُبدَّل مع خطوط
+        // المتن، وإلّا عادت القيم الموروثة تفرض الخطّ القديم (`02` §7).
+        _replaceDrawingFont(element);
+    }
+  }
+
+  void _replaceDrawingFont(XmlElement element) {
+    final fonts = plan.fonts;
+    if (fonts == null || fonts.isEmpty) return;
+
+    final current = element.getAttribute('typeface');
+    // `+mj-lt` وأخواتها إحالة إلى خطّ الثيم، فتبقى تابعة له.
+    if (current == null || current.isEmpty || current.startsWith('+')) return;
+
+    final target = switch (element.name.local) {
+      'latin' => fonts.latin,
+      'cs' => fonts.arabic,
+      _ => fonts.eastAsian,
+    };
+    if (target == null || target == current) return;
+
+    if (plan.preserves(current)) {
+      preservedFonts[current] = (preservedFonts[current] ?? 0) + 1;
+      return;
+    }
+
+    element.setAttribute('typeface', target);
+    fontReplacements[current] = (fontReplacements[current] ?? 0) + 1;
   }
 
   /// يرفع تظليل خلفية النصّ إن طلبته الخطة.
@@ -153,10 +183,16 @@ final class _TransformState {
       'eastAsia': _Slot.eastAsian,
     };
 
+    const themeFor = {
+      'ascii': 'asciiTheme',
+      'hAnsi': 'hAnsiTheme',
+      'cs': 'cstheme',
+      'eastAsia': 'eastAsiaTheme',
+    };
+
     final fonts = plan.fonts;
     if (fonts == null || fonts.isEmpty) return;
 
-    var replacedAny = false;
     for (final attribute in fontAttributes) {
       final current = element.getAttribute(attribute, namespace: wNs);
       if (current == null || current.isEmpty) continue;
@@ -176,10 +212,11 @@ final class _TransformState {
 
       element.setAttribute(attribute, target, namespace: wNs);
       fontReplacements[current] = (fontReplacements[current] ?? 0) + 1;
-      replacedAny = true;
+      // نحذف سمة الثيم الخاصة بالفتحة المبدَّلة وحدها، فلا نمسّ وراثة فتحة
+      // أخرى لم يطلب المستخدم تبديلها (`02` §7).
+      final themeAttribute = themeFor[attribute];
+      if (themeAttribute != null) _removeAttributes(element, [themeAttribute]);
     }
-
-    if (replacedAny) _removeAttributes(element, fontThemeAttributes);
   }
 
   void _removeAttributes(XmlElement element, List<String> names) {

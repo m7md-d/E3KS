@@ -5,7 +5,7 @@
 library;
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../shared/widgets/app_dialog.dart';
@@ -14,6 +14,7 @@ import '../../app/l10n_extensions.dart';
 import '../../app/theme.dart';
 import '../../data/font_cache.dart';
 import '../../data/font_service.dart';
+import '../../data/platform_files.dart';
 import '../../data/settings_store.dart';
 import '../../shared/widgets/panel.dart';
 import 'licenses_screen.dart';
@@ -174,50 +175,53 @@ class _SettingsBodyState extends State<_SettingsBody> {
               // **قرصه قبل الشبكة.** ما لا تخدمه قناة عامّة — Segoe UI و
               // Aptos وخطوط العربية الويندوزية — لا يبلغ المعاينة إلا من
               // هنا، ولا يُنسَخ إلينا: ملفّه يبقى في مكانه.
-              Panel(
-                padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t.fontFolder,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.settings.fontFolder ?? t.fontFolderHint,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                        ],
+              if (supportsLocalFolders) ...[
+                Panel(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              t.fontFolder,
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.settings.fontFolder ?? t.fontFolderHint,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: _chooseFolder,
-                      child: Text(
-                        t.batchChoose,
-                        overflow: TextOverflow.visible,
+                      TextButton(
+                        onPressed: _chooseFolder,
+                        child: Text(
+                          t.batchChoose,
+                          overflow: TextOverflow.visible,
+                        ),
                       ),
-                    ),
-                    if (widget.settings.fontFolder != null)
-                      IconButton(
-                        onPressed: () async {
-                          await widget.settings.setFontFolder(null);
-                          if (mounted) setState(() {});
-                        },
-                        icon: const Icon(LucideIcons.x, size: 14),
-                        color: Shade.textMuted,
-                        visualDensity: VisualDensity.compact,
-                        tooltip: t.fontFolderClear,
-                      ),
-                  ],
+                      if (widget.settings.fontFolder != null)
+                        IconButton(
+                          onPressed: () async {
+                            await widget.settings.setFontFolder(null);
+                            if (mounted) setState(() {});
+                          },
+                          icon: const Icon(LucideIcons.x, size: 14),
+                          color: Shade.textMuted,
+                          visualDensity: VisualDensity.compact,
+                          tooltip: t.fontFolderClear,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 22),
+                const SizedBox(height: 22),
+              ] else
+                const SizedBox(height: 12),
 
               SectionHeader(
                 title: t.cachedFonts,

@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
@@ -203,6 +205,18 @@ class LAr extends L {
 
   @override
   String get partNumbering => 'القوائم';
+
+  @override
+  String get partNotes => 'الملاحظات';
+
+  @override
+  String get partSlideLayouts => 'تخطيطات الشرائح';
+
+  @override
+  String get partSlideMasters => 'الشرائح الرئيسة';
+
+  @override
+  String get partPresentation => 'العرض';
 
   @override
   String get roleText => 'لون نص';

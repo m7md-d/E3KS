@@ -11,3 +11,4 @@ analyzer:
     - macos/**
     - windows/**
     - linux/**
+    - web/**

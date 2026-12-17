@@ -23,7 +23,7 @@ permissions:
   contents: write
 
 env:
-  FLUTTER_VERSION: "3.47.2"
+  FLUTTER_VERSION: "3.50.1"
 
 jobs:
   # بوابة الإصدار (`08` §4): لا رقم يرتفع واختبارٌ أحمر.
@@ -59,16 +59,17 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build:
-    name: بناء ${{ matrix.platform }}
+    name: بناء ${{ matrix.artifact }}
     needs: version
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, platform: macos }
-          - { os: windows-latest, platform: windows }
-          - { os: ubuntu-latest, platform: linux }
+          - { os: macos-latest, platform: macos, artifact: macos }
+          - { os: windows-latest, platform: windows, arch: x64, artifact: windows-x64 }
+          - { os: windows-11-arm, platform: windows, arch: arm64, artifact: windows-arm64 }
+          - { os: ubuntu-latest, platform: linux, artifact: linux }
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -77,6 +78,19 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+
+      - name: تفعيل Dart SDK لـ Windows ARM64
+        if: matrix.platform == 'windows' && matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          $env:FLUTTER_HOST_ARCH = "arm64"
+          $flutterRoot = Split-Path (Split-Path (Get-Command flutter.bat).Source)
+          Remove-Item -Force -ErrorAction SilentlyContinue `
+            "$flutterRoot\bin\cache\engine-dart-sdk.stamp", `
+            "$flutterRoot\bin\cache\flutter_tools.stamp"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+            "$flutterRoot\bin\cache\dart-sdk"
+          flutter --version
 
       - name: اعتماديات GTK
         if: matrix.platform == 'linux'
@@ -98,6 +112,73 @@ jobs:
         working-directory: apps/e3ks_desktop
         run: flutter build ${{ matrix.platform }} --release
 
+      - name: توقيع وتوثيق macOS
+        if: matrix.platform == 'macos'
+        working-directory: apps/e3ks_desktop
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MACOS_CERT_P12:-}" ] || [ -z "${MACOS_CERT_PASSWORD:-}" ]; then
+            echo "تخطّي التوقيع: أضف MACOS_CERT_P12 و MACOS_CERT_PASSWORD في أسرار المستودع."
+            exit 0
+          fi
+
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
+          KEYCHAIN="$RUNNER_TEMP/e3ks-signing.keychain-db"
+          KEYCHAIN_PASS=$(uuidgen)
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/g2.cer"
+          security import "$RUNNER_TEMP/g2.cer" -k "$KEYCHAIN" -A || true
+
+          EXISTING_KEYCHAINS=$(security list-keychains -d user | tr -d '"')
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$KEYCHAIN" $EXISTING_KEYCHAINS
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F'"' '/Developer ID Application/ {print $2; exit}')
+          if [ -z "$IDENTITY" ]; then
+            echo "لم يُعثر على شهادة Developer ID Application داخل MACOS_CERT_P12." >&2
+            exit 1
+          fi
+
+          find "$APP/Contents/Frameworks" -maxdepth 1 \( -name '*.dylib' -o -name '*.framework' \) -print0 | while IFS= read -r -d '' item; do
+            codesign --force --options runtime --timestamp --sign "$IDENTITY" "$item"
+          done
+          codesign --force --options runtime --timestamp \
+            --entitlements macos/Runner/Release.entitlements \
+            --sign "$IDENTITY" "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_APP_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple "$APP"
+            spctl -a -vvv -t exec "$APP"
+          else
+            echo "تخطّي التوثيق (Notarization): أضف APPLE_ID و APPLE_APP_PASSWORD و APPLE_TEAM_ID."
+          fi
+
+      - name: تنظيف سلسلة مفاتيح التوقيع
+        if: always() && matrix.platform == 'macos'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/e3ks-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/g2.cer" "$RUNNER_TEMP/notarize.zip"
+
       - name: تحزيم macOS
         if: matrix.platform == 'macos'
         working-directory: apps/e3ks_desktop
@@ -110,7 +191,7 @@ jobs:
         if: matrix.platform == 'windows'
         working-directory: apps/e3ks_desktop
         shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "../../E3KS-$env:VERSION-windows.zip"
+        run: Compress-Archive -Path "build/windows/${{ matrix.arch }}/runner/Release/*" -DestinationPath "../../E3KS-$env:VERSION-${{ matrix.artifact }}.zip"
 
       - name: تحزيم Linux
         if: matrix.platform == 'linux'
@@ -119,7 +200,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: e3ks-${{ matrix.platform }}
+          name: e3ks-${{ matrix.artifact }}
           path: |
             E3KS-*.zip
             E3KS-*.tar.gz
@@ -162,3 +243,57 @@ jobs:
             --title "E3KS v$VERSION" \
             --generate-notes \
             --notes "بناءات غير موقَّعة. على macOS: إعدادات النظام ← الخصوصية والأمان ← فتح على أي حال. على Windows: مزيد من المعلومات ← تشغيل على أي حال."
+
+  # نشر نسخة الويب إلى Cloudflare Pages برفع مباشر (Direct Upload) دون إعطاء
+  # Cloudflare أي صلاحية وصول لحساب GitHub. يتطلّب سرّين في أسرار المستودع:
+  # CLOUDFLARE_API_TOKEN و CLOUDFLARE_ACCOUNT_ID (واختياريًا متغيّر CLOUDFLARE_PAGES_PROJECT).
+  deploy-web:
+    name: نشر الويب (Cloudflare Pages)
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'e3ks' }}
+    steps:
+      - name: التحقّق من أسرار Cloudflare
+        id: cf
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "تخطّي نشر الويب: أضف CLOUDFLARE_API_TOKEN و CLOUDFLARE_ACCOUNT_ID في أسرار المستودع."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cf.outputs.ready == 'true'
+
+      - uses: subosito/flutter-action@v2
+        if: steps.cf.outputs.ready == 'true'
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+
+      - name: رفع الرقم محليًّا
+        if: steps.cf.outputs.ready == 'true'
+        run: dart tools/release/bump_version.dart --set "$VERSION"
+
+      - name: الحزم
+        if: steps.cf.outputs.ready == 'true'
+        working-directory: apps/e3ks_desktop
+        run: flutter pub get --enforce-lockfile
+
+      - name: بناء الويب
+        if: steps.cf.outputs.ready == 'true'
+        working-directory: apps/e3ks_desktop
+        run: flutter build web --release
+
+      - name: رفع إلى Cloudflare Pages
+        if: steps.cf.outputs.ready == 'true'
+        run: |
+          npx --yes wrangler@4 pages deploy apps/e3ks_desktop/build/web \
+            --project-name="$CLOUDFLARE_PAGES_PROJECT" \
+            --branch=main \
+            --commit-dirty=true

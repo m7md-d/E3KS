@@ -1,7 +1,7 @@
 /// الهويات المحفوظة: احفظ ما بنيته، وطبّقه على مستند آخر بضغطة.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -67,7 +67,9 @@ class IdentitiesPanel extends StatelessWidget {
             identity: identity,
             // الهوية أوّل ما يُطبَّق على مجلد، فتُكتب حيث يقول السياق:
             // قاعدةً للمجموعة، أو لهذا الملفّ إن كان وحده أو مقفلًا.
-            onApply: () => store.applyIdentity(identity, store.defaultScope),
+            onApply: store.hasDocument
+                ? () => store.applyIdentity(identity, store.defaultScope)
+                : null,
             onDelete: () => identities.delete(identity),
           ),
         const SizedBox(height: 30),
@@ -111,7 +113,7 @@ class _IdentityCard extends StatelessWidget {
   });
 
   final Identity identity;
-  final VoidCallback onApply;
+  final VoidCallback? onApply;
   final VoidCallback onDelete;
 
   @override
@@ -254,11 +256,14 @@ class _ExtractButton extends StatelessWidget {
         for (final other in others)
           AppMenuChoice(value: other.index, label: other.fileName),
       ],
-      child: OutlinedButton.icon(
-        // الضغط يتولّاه `PopupMenuButton`؛ الزرّ هنا مظهر لا فعل.
-        onPressed: null,
-        icon: const Icon(LucideIcons.fileDown, size: 16),
-        label: Text(t.extractIdentity),
+      // **الزرّ مظهرٌ لا فعل**: تعطيلُه يُبهته وهو متاح، وتركُه عاملًا
+      // يبتلع الضغطة فلا تُفتح القائمة.
+      child: IgnorePointer(
+        child: OutlinedButton.icon(
+          onPressed: () {},
+          icon: const Icon(LucideIcons.fileDown, size: 16),
+          label: Text(t.extractIdentity),
+        ),
       ),
     );
   }

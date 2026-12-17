@@ -6,7 +6,7 @@
 /// مشترك بين شاشة الدخول ومكان الإسقاط — ولذلك يسكن في `shared/` (`01`).
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 

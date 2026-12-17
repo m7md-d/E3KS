@@ -12,8 +12,11 @@ import 'package:e3ks_desktop/app/theme.dart';
 import 'package:e3ks_desktop/data/workspace_store.dart';
 import 'package:e3ks_desktop/features/workspace/document_tabs.dart';
 import 'package:e3ks_desktop/l10n/app_localizations.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 
 const _demo = '../../docs/demo/brand-guidelines.docx';

@@ -399,6 +399,14 @@ class WorkspaceStore extends ChangeNotifier {
   }
 
   Future<void> open(String path, String fileName, Uint8List bytes) async {
+    // الملف نفسه في المجموعة؟ ننتقل إليه فورًا بدل إعادة فكّه وتحليله.
+    final existing = _files.indexWhere((t) => t.document.path == path);
+    if (existing >= 0) {
+      _failure = null;
+      selectDocument(existing);
+      return;
+    }
+
     _busy = true;
     _failure = null;
     notifyListeners();
@@ -411,10 +419,10 @@ class WorkspaceStore extends ChangeNotifier {
       return;
     }
 
-    // الملف نفسه في المجموعة؟ ننتقل إليه بدل تكراره.
-    final existing = _files.indexWhere((t) => t.document.path == path);
-    if (existing >= 0) {
-      selectDocument(existing);
+    // قد يُفتح المسار نفسه بالتوازي أثناء التحميل — لا نكرّره.
+    final raced = _files.indexWhere((t) => t.document.path == path);
+    if (raced >= 0) {
+      selectDocument(raced);
       return;
     }
 
@@ -547,11 +555,16 @@ class WorkspaceStore extends ChangeNotifier {
     final tab = current;
     final edits = _editsFor(scope);
     if (tab == null || edits == null) return;
-    edits.liftedMarks.clear();
+    // نمسّ علامات هذا المستند وحدها: في الطبقة العامّة لا نمسح علامات
+    // ملفات أخرى في المجموعة.
+    final marks = [
+      for (final usage in tab.document.report?.marks ?? const <MarkUsage>[])
+        usage.mark,
+    ];
     if (lifted) {
-      for (final usage in tab.document.report?.marks ?? const <MarkUsage>[]) {
-        edits.liftedMarks.add(usage.mark);
-      }
+      edits.liftedMarks.addAll(marks);
+    } else {
+      edits.liftedMarks.removeAll(marks);
     }
     _invalidateFor(scope);
   }
@@ -764,9 +777,20 @@ class WorkspaceStore extends ChangeNotifier {
       return;
     }
 
-    final report = tab.document.report;
-    if (report == null) return; // لا فحص بعد: لا ألوان تُوزَّع عليها هوية.
-    for (final usage in report.contentColors) {
+    // في الطبقة العامّة تشمل الهوية ألوان كل ملفات المجموعة غير المقفلة،
+    // فتصل قواعد `identity.map` الصريحة إلى الملفات الأخرى لا النشط وحده.
+    final targets = scope == EditScope.general
+        ? [
+            for (final file in _files)
+              if (!file.locked && file.document.report != null)
+                ...file.document.report!.contentColors,
+          ]
+        : (tab.document.report?.contentColors ?? const <ColorUsage>[]);
+    if (targets.isEmpty) return;
+
+    final seen = <HexColor>{};
+    for (final usage in targets) {
+      if (!seen.add(usage.color)) continue;
       // **القاعدة الصريحة تسبق كل ترجيح**، وتسبق حارس المحايدين معه: من
       // كتب «هذا اللون يصير ذاك» قصده، ولا يُردّ عليه قصدُه بتخمين. وهي
       // التي تجعل الملف الحادي والأربعين يخرج مطابقًا لما قبله.

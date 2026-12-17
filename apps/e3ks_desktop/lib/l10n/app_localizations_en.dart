@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
@@ -199,6 +201,18 @@ class LEn extends L {
 
   @override
   String get partNumbering => 'Lists';
+
+  @override
+  String get partNotes => 'Notes';
+
+  @override
+  String get partSlideLayouts => 'Slide layouts';
+
+  @override
+  String get partSlideMasters => 'Slide masters';
+
+  @override
+  String get partPresentation => 'Presentation';
 
   @override
   String get roleText => 'text colour';

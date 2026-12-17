@@ -118,13 +118,25 @@ String formatBytes(int bytes) {
 
 /// اسم الجزء كما يفهمه المستخدم، لا كما هو في الأرشيف.
 String partLabel(L t, String partName) {
+  if (partName.contains('notesSlides') || partName.contains('notesMasters')) {
+    return t.partNotes;
+  }
+  if (partName.contains('slideLayouts')) return t.partSlideLayouts;
+  if (partName.contains('slideMasters') ||
+      partName.contains('handoutMasters')) {
+    return t.partSlideMasters;
+  }
+  if (partName.contains('slides/')) return t.sectionSlides;
+  if (partName.contains('presentation')) return t.partPresentation;
   if (partName.contains('header')) return t.sectionHeader;
   if (partName.contains('footer')) return t.sectionFooter;
   if (partName.contains('document')) return t.sectionBody;
   if (partName.contains('footnotes')) return t.sectionFootnotes;
   if (partName.contains('endnotes')) return t.sectionEndnotes;
   if (partName.contains('comments')) return t.sectionComments;
-  if (partName.contains('styles')) return t.partStyles;
+  if (partName.contains('styles') || partName.contains('tableStyles')) {
+    return t.partStyles;
+  }
   if (partName.contains('theme')) return t.partTheme;
   if (partName.contains('numbering')) return t.partNumbering;
   return partName;

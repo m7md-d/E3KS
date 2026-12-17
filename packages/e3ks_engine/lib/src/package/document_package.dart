@@ -174,3 +174,15 @@ Archive _contentTypesFirst(Archive archive) {
   }
   return ordered;
 }
+
+/// يحزم ملفات متعدّدة في أرشيف ZIP واحد محافظًا على مساراتها النسبية.
+///
+/// يُستعمل عند تصدير مجموعة عمل كاملة في المتصفّح (ملفّ واحد بدل عشرات
+/// التنزيلات المتتابعة)، ويبقى في المحرّك التزامًا بالقاعدة `01`.
+Uint8List packArchive(Map<String, Uint8List> files) {
+  final archive = Archive();
+  for (final entry in files.entries) {
+    archive.add(ArchiveFile.bytes(entry.key, entry.value));
+  }
+  return ZipEncoder().encodeBytes(archive);
+}

@@ -18,8 +18,11 @@ import 'package:e3ks_desktop/features/workspace/workspace_screen.dart';
 import 'package:e3ks_desktop/l10n/app_localizations.dart';
 import 'package:e3ks_desktop/shared/widgets/swatch.dart';
 import 'package:e3ks_engine/e3ks_engine.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 
 const _demo = '../../docs/demo/brand-guidelines.docx';
@@ -101,6 +104,11 @@ void main() {
     // العدد يُعرَض ومعه «+» ما دامت بقيّة الصفحات في الطريق، فالحارس على
     // وجود السطر وعلى أن العدد حقيقي لا صفرًا.
     expect(inDialog(find.text('الصفحات')), findsOneWidget, reason: 'بلا صفحات');
+    expect(
+      inDialog(find.text('1970/01/01')),
+      findsNothing,
+      reason: 'ملف غير موجود على القرص لا يعرض تاريخ epoch 0',
+    );
     expect(store.document!.preview.pageCount, greaterThan(0));
 
     // **المعنى**: لونٌ واحد بُدِّل، فالباقي بلا قاعدة — والعيّنات بعددها.

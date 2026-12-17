@@ -1,9 +1,11 @@
 /// اختبارات التحويل، وبقيّة اختبارات الانحدار الإلزامية — `04` §3.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:e3ks_engine/e3ks_engine.dart';
 import 'package:test/test.dart';
 
@@ -204,6 +206,67 @@ void main() {
         openOrFail(outcome.bytes).textOf('word/header1.xml'),
         contains('00635D'),
       );
+    });
+
+    test('خطوط DrawingML في theme1.xml تُبدَّل في Word وتُحترم الحماية', () {
+      // `02` §7: تجاهل `theme1.xml` يجعل الخطّ القديم يعود على النصّ الموروث.
+      const themeXml = '''
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office">
+<a:themeElements><a:fontScheme name="Office">
+<a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface="Traditional Arabic"/></a:majorFont>
+<a:minorFont><a:latin typeface="DejaVu Sans Mono"/><a:ea typeface=""/><a:cs typeface="Arial"/></a:minorFont>
+</a:fontScheme></a:themeElements></a:theme>''';
+
+      const docWithThemeAttr = '''
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body><w:p>
+<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:asciiTheme="minorHAnsi" w:cstheme="minorBidi"/></w:rPr><w:t>Hello مرحبا</w:t></w:r>
+</w:p></w:body></w:document>''';
+
+      final archive = Archive();
+      final parts = {
+        ...fixtureParts,
+        'word/document.xml': docWithThemeAttr,
+        'word/theme/theme1.xml': themeXml,
+      };
+      for (final entry in parts.entries) {
+        archive.add(
+          ArchiveFile.bytes(entry.key, utf8.encode(entry.value.trim())),
+        );
+      }
+      final source = ZipEncoder().encodeBytes(archive);
+
+      final outcome = restyleOrFail(
+        source,
+        const StylePlan(
+          fonts: FontPlan(
+            latin: 'IBM Plex Sans',
+            arabic: 'IBM Plex Sans Arabic',
+          ),
+          preserveFonts: {'DejaVu Sans Mono'},
+        ),
+      );
+      final after = openOrFail(outcome.bytes);
+      final rebuiltTheme = after.textOf('word/theme/theme1.xml')!;
+      expect(rebuiltTheme, contains('typeface="IBM Plex Sans"'));
+      expect(rebuiltTheme, contains('typeface="IBM Plex Sans Arabic"'));
+      expect(rebuiltTheme, contains('typeface="DejaVu Sans Mono"'));
+      expect(rebuiltTheme, isNot(contains('Calibri Light')));
+      expect(rebuiltTheme, isNot(contains('Traditional Arabic')));
+
+      // تبديل اللاتيني وحده يحذف `w:asciiTheme` ويُبقي `w:cstheme` بلا مساس.
+      final latinOnly = restyleOrFail(
+        source,
+        const StylePlan(fonts: FontPlan(latin: 'IBM Plex Sans')),
+      );
+      final rebuiltDoc = openOrFail(
+        latinOnly.bytes,
+      ).textOf('word/document.xml')!;
+      expect(rebuiltDoc, contains('w:ascii="IBM Plex Sans"'));
+      expect(rebuiltDoc, isNot(contains('w:asciiTheme')));
+      expect(rebuiltDoc, contains('w:cstheme="minorBidi"'));
     });
   });
 

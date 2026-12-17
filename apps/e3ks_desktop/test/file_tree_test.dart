@@ -116,4 +116,27 @@ void main() {
     expect(tree.map((r) => r.name), containsAll(['أ', 'ب', 'ملفات مضافة']));
     expect(tree.last.name, equals('ملفات مضافة'));
   });
+
+  test('مسارات Windows بالفاصل "\\" تُقرأ وتُفرّع كمسارات Unix', () {
+    const root = r'C:\Users\demo\work';
+    const nested = r'C:\Users\demo\work\sub\report.docx';
+    const loose = r'C:\Users\demo\alone.docx';
+
+    final placed = rootedPath(nested, [root]);
+    expect(placed.root, equals(root));
+    expect(placed.relative, equals('sub/report.docx'));
+    expect(fileBaseName(loose), equals('alone.docx'));
+
+    final tree = buildFileTree(
+      [at(nested, 0), at(loose, 1)],
+      {root},
+      loose: 'ملفات',
+    );
+    expect(tree, hasLength(2));
+    expect(tree.first.name, equals('work'));
+    final folder = tree.first.children.single as FolderNode;
+    expect(folder.name, equals('sub'));
+    expect((folder.children.single as FileNode).name, equals('report.docx'));
+    expect((tree.last.children.single as FileNode).name, equals('alone.docx'));
+  });
 }

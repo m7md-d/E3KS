@@ -55,14 +55,33 @@ final class TreeRoot {
   final String? directory;
 }
 
-const String _separator = '/';
+String _slash(String path) => path.replaceAll(r'\', '/');
+
+String _trimTrailingSlash(String path) {
+  var end = path.length;
+  while (end > 1 && path.codeUnitAt(end - 1) == 0x2F) {
+    end--;
+  }
+  return end == path.length ? path : path.substring(0, end);
+}
+
+/// اسم الملفّ أو المجلد الأخير، مع دعم فواصل `/` و`\` معًا.
+String fileBaseName(String path) {
+  final normalized = _trimTrailingSlash(_slash(path));
+  final at = normalized.lastIndexOf('/');
+  return at < 0 ? normalized : normalized.substring(at + 1);
+}
 
 /// الجذور مرتّبةً كما تُطابَق: **الأطول أولًا**.
 ///
 /// مجلدٌ داخل مجلدٍ مفتوحٍ آخر يأخذ ملفّاته، فلا يُنسب الملفّ إلى جدّه
 /// ويظهر بمسارٍ أطول مما ينبغي.
 List<String> orderedRoots(Iterable<String> directories) =>
-    directories.toList()..sort((a, b) => b.length.compareTo(a.length));
+    directories.toList()..sort(
+      (a, b) => _trimTrailingSlash(
+        _slash(b),
+      ).length.compareTo(_trimTrailingSlash(_slash(a)).length),
+    );
 
 /// موضع الملفّ من الجذور: جذرُه إن كان تحت واحد، ومسارُه النسبي.
 ///
@@ -70,12 +89,17 @@ List<String> orderedRoots(Iterable<String> directories) =>
 /// «عمل/فرع». وقاعدتان تنحرف إحداهما عن الأخرى، فيخرج المخرَج ببنيةٍ غير
 /// التي رآها المستخدم. و[roots] مرتّبة بـ[orderedRoots].
 ({String? root, String relative}) rootedPath(String path, List<String> roots) {
+  final normalizedPath = _slash(path);
   for (final root in roots) {
-    if (path.startsWith('$root$_separator')) {
-      return (root: root, relative: path.substring(root.length + 1));
+    final normalizedRoot = _trimTrailingSlash(_slash(root));
+    if (normalizedPath.startsWith('$normalizedRoot/')) {
+      return (
+        root: root,
+        relative: normalizedPath.substring(normalizedRoot.length + 1),
+      );
     }
   }
-  return (root: null, relative: _basename(path));
+  return (root: null, relative: fileBaseName(path));
 }
 
 /// يبني الشجرة من الملفات المفتوحة والمجلدات التي فُتحت.
@@ -93,7 +117,7 @@ List<TreeRoot> buildFileTree(
   for (final entry in entries) {
     final placed = rootedPath(entry.path, roots);
     grouped.putIfAbsent(placed.root, () => []).add((
-      parts: placed.relative.split(_separator),
+      parts: placed.relative.split('/'),
       index: entry.index,
     ));
   }
@@ -104,7 +128,7 @@ List<TreeRoot> buildFileTree(
     if (items == null || items.isEmpty) continue;
     result.add(
       TreeRoot(
-        name: _basename(directory),
+        name: fileBaseName(directory),
         directory: directory,
         children: _sorted(_build(items)),
       ),
@@ -181,8 +205,3 @@ const Map<int, int> _folded = {
   0x0649: 0x064A, // ى ← ي
   0x0629: 0x0647, // ة ← ه
 };
-
-String _basename(String path) {
-  final at = path.lastIndexOf(_separator);
-  return at < 0 ? path : path.substring(at + 1);
-}

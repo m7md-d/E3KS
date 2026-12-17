@@ -5,7 +5,7 @@ import 'package:e3ks_desktop/app/theme.dart';
 import 'package:e3ks_desktop/features/splash/splash_view.dart';
 import 'package:e3ks_desktop/shared/widgets/app_dialog.dart';
 import 'package:e3ks_desktop/shared/widgets/entrance.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// شفافية الطفل كما تُرسَم فعلًا.

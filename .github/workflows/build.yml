@@ -13,26 +13,40 @@ on:
   workflow_call:
 
 env:
-  FLUTTER_VERSION: "3.47.2"
+  FLUTTER_VERSION: "3.50.1"
 
 jobs:
   build:
-    name: ${{ matrix.platform }}
+    name: ${{ matrix.artifact }}
     runs-on: ${{ matrix.os }}
     strategy:
       # منصّة تسقط لا تُخفي حال الأخريين: نريد الصورة كاملة من تشغيلة واحدة.
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, platform: macos }
-          - { os: windows-latest, platform: windows }
-          - { os: ubuntu-latest, platform: linux }
+          - { os: macos-latest, platform: macos, artifact: macos }
+          - { os: windows-latest, platform: windows, arch: x64, artifact: windows-x64 }
+          - { os: windows-11-arm, platform: windows, arch: arm64, artifact: windows-arm64 }
+          - { os: ubuntu-latest, platform: linux, artifact: linux }
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+
+      - name: تفعيل Dart SDK لـ Windows ARM64
+        if: matrix.platform == 'windows' && matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          $env:FLUTTER_HOST_ARCH = "arm64"
+          $flutterRoot = Split-Path (Split-Path (Get-Command flutter.bat).Source)
+          Remove-Item -Force -ErrorAction SilentlyContinue `
+            "$flutterRoot\bin\cache\engine-dart-sdk.stamp", `
+            "$flutterRoot\bin\cache\flutter_tools.stamp"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+            "$flutterRoot\bin\cache\dart-sdk"
+          flutter --version
 
       - name: اعتماديات GTK
         if: matrix.platform == 'linux'
@@ -62,7 +76,7 @@ jobs:
         if: matrix.platform == 'windows'
         working-directory: apps/e3ks_desktop
         shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath ../../E3KS-windows.zip
+        run: Compress-Archive -Path "build/windows/${{ matrix.arch }}/runner/Release/*" -DestinationPath "../../E3KS-${{ matrix.artifact }}.zip"
 
       - name: تحزيم Linux
         if: matrix.platform == 'linux'
@@ -71,7 +85,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: e3ks-${{ matrix.platform }}
+          name: e3ks-${{ matrix.artifact }}
           path: |
             E3KS-*.zip
             E3KS-*.tar.gz

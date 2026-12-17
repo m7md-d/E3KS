@@ -4,13 +4,12 @@
 /// إلى أين هو ذاهب قبل أن يبدأ. ومكان الملف بعد فتحه هو نفسه مكان إسقاطه.
 library;
 
-import 'dart:io';
-
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/l10n_extensions.dart';
 import '../../app/theme.dart';
+import '../../data/platform_files.dart';
 import '../../shared/widgets/mirror_mark.dart';
 
 class DropZone extends StatelessWidget {
@@ -154,4 +153,4 @@ class _ErrorNote extends StatelessWidget {
 }
 
 /// يقرأ الملف من القرص. يبقى في طبقة الواجهة لأنها من تملك الوصول للملفات.
-Future<List<int>> readFile(String path) => File(path).readAsBytes();
+Future<List<int>> readFile(String path) => readPathBytes(path);

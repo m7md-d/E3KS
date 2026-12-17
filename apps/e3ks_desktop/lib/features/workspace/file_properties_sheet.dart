@@ -6,13 +6,12 @@
 /// قاعدة تبدّله هو الإشارة الأولى إلى ملفٍّ فلت من المراجعة.
 library;
 
-import 'dart:io';
-
 import 'package:e3ks_engine/e3ks_engine.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n_extensions.dart';
 import '../../app/theme.dart';
+import '../../data/platform_files.dart';
 import '../../data/workspace_store.dart';
 import '../../shared/widgets/app_dialog.dart';
 import '../../shared/widgets/swatch.dart';
@@ -26,17 +25,11 @@ Future<void> showFileProperties(
   (_) => _Properties(store: store, index: index),
 );
 
-/// آخر تعديلٍ للمصدر، أو `null` إن تعذّرت قراءته.
+/// آخر تعديلٍ للمصدر، أو `null` إن تعذّرت قراءته أو على الويب.
 ///
 /// **من القرص لا من الذاكرة**: البايتات المحمَّلة نسخةُ لحظةِ الفتح، وقد
 /// يكون الملفّ تغيّر بعدها — وهذا نفسه خبرٌ يستحقّ أن يُرى.
-DateTime? _modifiedOf(String path) {
-  try {
-    return File(path).statSync().modified;
-  } on FileSystemException {
-    return null;
-  }
-}
+DateTime? _modifiedOf(String path) => fileModifiedAt(path);
 
 class _Properties extends StatelessWidget {
   const _Properties({required this.store, required this.index});

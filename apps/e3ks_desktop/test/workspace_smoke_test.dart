@@ -10,13 +10,19 @@ import 'dart:typed_data';
 import 'package:e3ks_desktop/app/theme.dart';
 import 'package:e3ks_desktop/data/font_cache.dart';
 import 'package:e3ks_desktop/data/font_service.dart';
+import 'package:e3ks_desktop/data/identity.dart';
 import 'package:e3ks_desktop/data/identity_store.dart';
 import 'package:e3ks_desktop/data/settings_store.dart';
+import 'package:e3ks_desktop/features/identity/identities_panel.dart';
 import 'package:e3ks_desktop/l10n/app_localizations.dart';
 import 'package:e3ks_desktop/data/workspace_store.dart';
 import 'package:e3ks_desktop/features/workspace/workspace_screen.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:e3ks_engine/e3ks_engine.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -289,5 +295,65 @@ void main() {
     expect(find.text(en.dropHere), findsOneWidget);
     expect(find.text(ar.dropHere), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('لوحة الهويات: تعطيل التطبيق بلا ملف وإظهار الاستخراج نشطًا', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('e3ks_id_panel_');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final identities = IdentityStore(temp);
+    await tester.runAsync(
+      () => identities.save(
+        Identity(
+          name: 'هوية',
+          colors: [
+            NamedColor(name: 'أساسي', hex: HexColor.tryParse('#00635D')!),
+          ],
+        ),
+      ),
+    );
+
+    final store = WorkspaceStore();
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: IdentitiesPanel(store: store, identities: identities),
+        ),
+      ),
+    );
+    final ar = await L.delegate.load(const Locale('ar'));
+
+    final applyEmpty = find.ancestor(
+      of: find.text(ar.applyIdentity),
+      matching: find.byType(FilledButton),
+    );
+    expect(tester.widget<FilledButton>(applyEmpty).onPressed, isNull);
+
+    final demo = File('../../docs/demo/brand-guidelines.docx');
+    if (!demo.existsSync()) return;
+    final bytes = Uint8List.fromList(demo.readAsBytesSync());
+    await tester.runAsync(() async {
+      await store.open('/set/a.docx', 'a.docx', bytes);
+      await store.open('/set/b.docx', 'b.docx', bytes);
+    });
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: IdentitiesPanel(store: store, identities: identities),
+        ),
+      ),
+    );
+
+    final extract = find.ancestor(
+      of: find.text(ar.extractIdentity),
+      matching: find.bySubtype<ButtonStyleButton>(),
+    );
+    expect(tester.widget<ButtonStyleButton>(extract).onPressed, isNotNull);
+    final applyReady = find.ancestor(
+      of: find.text(ar.applyIdentity),
+      matching: find.byType(FilledButton),
+    );
+    expect(tester.widget<FilledButton>(applyReady).onPressed, isNotNull);
   });
 }

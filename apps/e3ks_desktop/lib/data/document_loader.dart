@@ -4,10 +4,11 @@
 /// المحرّك يُرجع نماذج بيانات خالصة، وهي قابلة للنقل بين الـisolates.
 library;
 
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:e3ks_engine/e3ks_engine.dart';
+
+import 'off_ui.dart';
 
 /// مستند مفتوح، جاهز للعمل عليه.
 final class LoadedDocument {
@@ -91,7 +92,7 @@ Future<LoadResult> loadDocument(
   String fileName,
   Uint8List bytes, {
   int? maxPages = firstPages,
-}) => Isolate.run(() {
+}) => runOffUi(() {
   final opened = DocumentPackage.open(bytes);
   if (opened case Failed(:final issues)) {
     return (document: null, failure: LoadFailure(issues));
@@ -123,7 +124,7 @@ Future<LoadResult> loadDocument(
 ///
 /// `null` عند تعذّره — والمستند معروضٌ على كل حال، فلا يُسقَط ما نجح لأجل
 /// ما فشل. وأسباب العطب الحقيقية يبلّغها فتحُ الملف قبل هذا بدفعة.
-Future<InspectionReport?> loadInspection(Uint8List bytes) => Isolate.run(() {
+Future<InspectionReport?> loadInspection(Uint8List bytes) => runOffUi(() {
   final opened = DocumentPackage.open(bytes);
   if (opened case Failed()) return null;
   final package = (opened as Ok<DocumentPackage>).value;
@@ -138,7 +139,7 @@ Future<InspectionReport?> loadInspection(Uint8List bytes) => Isolate.run(() {
 /// **يُعاد الفتح والتحليل** بدل حمل الحاوية بين النداءين: الفارق قياسه
 /// ٧٪ من زمن الاستخراج، وحملُها يُبقي عشرات الميغابايت في الذاكرة بين
 /// مرحلتين — وهو ما نتخلّص منه لا ما نزيده.
-Future<DocumentPreview?> loadFullPreview(Uint8List bytes) => Isolate.run(() {
+Future<DocumentPreview?> loadFullPreview(Uint8List bytes) => runOffUi(() {
   final opened = DocumentPackage.open(bytes);
   if (opened case Failed()) return null;
   final package = (opened as Ok<DocumentPackage>).value;
@@ -155,7 +156,7 @@ typedef ExportResult = ({
 });
 
 Future<ExportResult> buildOutput(Uint8List source, StylePlan plan) =>
-    Isolate.run(() {
+    runOffUi(() {
       final result = restyle(source, plan);
       if (result case Failed(:final issues)) {
         return (bytes: null, report: null, failure: LoadFailure(issues));

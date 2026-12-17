@@ -8,7 +8,7 @@
 /// يجعل المستخدم يظنّ أن التطبيق قرّر عنه.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/l10n_extensions.dart';
@@ -29,7 +29,7 @@ class FileTreePanel extends StatefulWidget {
 
   final WorkspaceStore store;
   final VoidCallback onAddFiles;
-  final VoidCallback onAddFolder;
+  final VoidCallback? onAddFolder;
 
   @override
   State<FileTreePanel> createState() => _FileTreePanelState();
@@ -84,12 +84,14 @@ class _FileTreePanelState extends State<FileTreePanel> {
                   tooltip: t.addFiles,
                   onTap: widget.onAddFiles,
                 ),
-                const SizedBox(width: 2),
-                _Action(
-                  icon: LucideIcons.folderPlus,
-                  tooltip: t.addFolder,
-                  onTap: widget.onAddFolder,
-                ),
+                if (widget.onAddFolder != null) ...[
+                  const SizedBox(width: 2),
+                  _Action(
+                    icon: LucideIcons.folderPlus,
+                    tooltip: t.addFolder,
+                    onTap: widget.onAddFolder!,
+                  ),
+                ],
               ],
             ),
           ),

@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -426,6 +427,30 @@ abstract class L {
   /// In ar, this message translates to:
   /// **'القوائم'**
   String get partNumbering;
+
+  /// No description provided for @partNotes.
+  ///
+  /// In ar, this message translates to:
+  /// **'الملاحظات'**
+  String get partNotes;
+
+  /// No description provided for @partSlideLayouts.
+  ///
+  /// In ar, this message translates to:
+  /// **'تخطيطات الشرائح'**
+  String get partSlideLayouts;
+
+  /// No description provided for @partSlideMasters.
+  ///
+  /// In ar, this message translates to:
+  /// **'الشرائح الرئيسة'**
+  String get partSlideMasters;
+
+  /// No description provided for @partPresentation.
+  ///
+  /// In ar, this message translates to:
+  /// **'العرض'**
+  String get partPresentation;
 
   /// No description provided for @roleText.
   ///

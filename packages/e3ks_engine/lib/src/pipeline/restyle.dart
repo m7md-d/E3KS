@@ -68,13 +68,15 @@ EngineResult<RestyleOutcome> restyle(Uint8List source, StylePlan plan) {
 
   final built = package.build();
   if (built case Failed(:final issues)) return Failed(issues);
+  final outputBytes = (built as Ok<Uint8List>).value;
+
+  // البند ٧ من بوابة التحقّق (`02` §9): الأرشيف يُفتح ويُقرأ بالكامل بعد
+  // بنائه، مع التحقّق من CRC لكل جزء قبل تسليمه للكتابة.
+  final verified = DocumentPackage.open(outputBytes);
+  if (verified case Failed(:final issues)) return Failed(issues);
 
   return Ok(
-    RestyleOutcome(
-      bytes: (built as Ok<Uint8List>).value,
-      report: report,
-      format: format.id,
-    ),
+    RestyleOutcome(bytes: outputBytes, report: report, format: format.id),
     warnings: [
       ...applied.issues.where((i) => i.severity == IssueSeverity.warning),
     ],

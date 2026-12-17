@@ -5,13 +5,10 @@
 /// يتعذّر على خطّةٍ واحدة تُمرَّر على أربعين ملفًا.
 library;
 
-import 'dart:io';
-import 'dart:isolate';
-import 'dart:typed_data';
-
 import 'package:e3ks_engine/e3ks_engine.dart';
 
-import 'output_writer.dart';
+export 'set_exporter_io.dart'
+    if (dart.library.js_interop) 'set_exporter_web.dart';
 
 /// ملفٌّ في التصدير: مصدره، وموضعه في المخرَج، واسمه في التقرير، وخطّته.
 typedef ExportJob = ({
@@ -43,69 +40,3 @@ typedef ExportMishap = ({String name, String reason});
 
 /// حصيلة تصدير المجموعة: تقرير المحرّك، وما تعثّر منه على القرص.
 typedef SetExport = ({BatchReport report, List<ExportMishap> mishaps});
-
-/// يطبّق خطّة كل ملفّ ويكتب المخرَجات تحت [outDirectory].
-///
-/// **ولا تُحجَز مساحة ملفٍّ قبل دوره**: البايتات تُقرأ داخل عزلته وتُطلَق
-/// بانتهائها، فلا تُفتح أربعون لتنتظر دورها محمَّلة.
-Future<SetExport> exportSet({
-  required List<ExportJob> jobs,
-  required String outDirectory,
-  ExportProgress? onProgress,
-}) async {
-  final entries = <BatchEntry>[];
-  final mishaps = <ExportMishap>[];
-  var done = 0;
-  onProgress?.call(0, jobs.length);
-
-  for (final job in jobs) {
-    final outcome = await _exportOne(job, outDirectory);
-    if (outcome.entry case final entry?) entries.add(entry);
-    if (outcome.mishap case final mishap?) mishaps.add(mishap);
-    onProgress?.call(++done, jobs.length);
-  }
-
-  return (report: BatchReport(entries), mishaps: mishaps);
-}
-
-/// **ملفٌّ سقط لا يُوقف البقيّة** (`BatchEntry.of`): أربعون فيها واحد تالف
-/// تعني تسعة وثلاثين مخرَجًا وتقريرًا بالأخير، لا صفرًا وشكوى.
-Future<({BatchEntry? entry, ExportMishap? mishap})> _exportOne(
-  ExportJob job,
-  String outDirectory,
-) => Isolate.run(() async {
-  final Uint8List bytes;
-  try {
-    bytes = Uint8List.fromList(File(job.source).readAsBytesSync());
-  } on FileSystemException catch (error) {
-    return (
-      entry: null,
-      mishap: (name: job.name, reason: error.osError?.message ?? error.message),
-    );
-  }
-
-  final result = restyle(bytes, job.plan);
-  if (result case Failed(:final issues)) {
-    return (entry: BatchEntry(name: job.name, issues: issues), mishap: null);
-  }
-
-  // `!` مضمون: ما ليس `Failed` هو `Ok`، وقد رجعنا بالأولى قبل سطر.
-  final outcome = (result as Ok<RestyleOutcome>).value;
-  final target = '$outDirectory${Platform.pathSeparator}${job.relative}';
-  try {
-    File(target).parent.createSync(recursive: true);
-    // **الكتابة ذرّية ومؤقّتها بعيدٌ عن الهدف** (`03`): الصندوق الرملي يمنح
-    // إذنًا لما اختاره المستخدم، وملفٌّ مجاور خارجه.
-    await writeOutput(target, outcome.bytes);
-  } on FileSystemException catch (error) {
-    return (
-      entry: null,
-      mishap: (name: job.name, reason: error.osError?.message ?? error.message),
-    );
-  }
-
-  return (
-    entry: BatchEntry(name: job.name, report: outcome.report),
-    mishap: null,
-  );
-});

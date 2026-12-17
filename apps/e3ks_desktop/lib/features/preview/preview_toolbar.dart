@@ -7,7 +7,7 @@
 /// مفصول عن `preview_panel.dart` لأن الملفّ تجاوز حدّ الأربعمئة سطر (`01`).
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 // `intl` تُصدّر `TextDirection` أيضًا، ونحن نريد التي في Flutter.
 import 'package:intl/intl.dart' hide TextDirection;

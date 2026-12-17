@@ -112,6 +112,25 @@ void main() {
       expect(partLabel(ar, 'word/header1.xml'), equals('الترويسة'));
       expect(partLabel(en, 'word/header1.xml'), equals('Header'));
       expect(partLabel(en, 'word/styles.xml'), equals('Styles'));
+      expect(partLabel(ar, 'ppt/slides/slide1.xml'), equals(ar.sectionSlides));
+      expect(partLabel(en, 'ppt/slides/slide1.xml'), equals(en.sectionSlides));
+      expect(
+        partLabel(ar, 'ppt/slideMasters/slideMaster1.xml'),
+        equals(ar.partSlideMasters),
+      );
+      expect(
+        partLabel(en, 'ppt/slideLayouts/slideLayout1.xml'),
+        equals(en.partSlideLayouts),
+      );
+      expect(
+        partLabel(ar, 'ppt/notesSlides/notesSlide1.xml'),
+        equals(ar.partNotes),
+      );
+      expect(
+        partLabel(en, 'ppt/presentation.xml'),
+        equals(en.partPresentation),
+      );
+      expect(partLabel(en, 'ppt/tableStyles.xml'), equals(en.partStyles));
     });
   });
 
@@ -125,7 +144,9 @@ void main() {
 
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      if (entity.path.contains('/l10n/')) continue; // المولَّد والمصدر
+      if (entity.path.replaceAll(r'\', '/').contains('/l10n/')) {
+        continue; // المولَّد والمصدر
+      }
       final lines = entity.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
         final line = lines[i].trim();

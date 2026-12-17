@@ -14,6 +14,8 @@ import 'package:e3ks_desktop/data/font_substitutes.dart';
 
 const String _tokensFile = 'lib/app/tokens.dart';
 
+String _posix(String path) => path.replaceAll(r'\', '/');
+
 /// `Colors.transparent` غياب لون لا لون، فلا يُعدّ تأليفًا.
 /// حدّ الكلمة يمنع مطابقة `unmatchedColors` و`contentColors` وأخواتها.
 final _colorLiteral = RegExp(r'Color\(0x|\bColors\.(?!transparent)[a-z]');
@@ -38,7 +40,7 @@ void main() {
 
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      final path = entity.path;
+      final path = _posix(entity.path);
       if (path.endsWith(_tokensFile) || path.contains('/l10n/')) continue;
 
       final lines = entity.readAsLinesSync();
@@ -73,7 +75,7 @@ void main() {
 
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      if (entity.path.endsWith(home)) continue;
+      if (_posix(entity.path).endsWith(home)) continue;
       final lines = entity.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
         final trimmed = lines[i].trim();
@@ -132,7 +134,7 @@ void main() {
 
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      final path = entity.path;
+      final path = _posix(entity.path);
       if (path.endsWith(_tokensFile) || path.contains('/l10n/')) continue;
 
       final lines = entity.readAsLinesSync();
@@ -161,7 +163,7 @@ void main() {
 
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      final path = entity.path;
+      final path = _posix(entity.path);
       if (path.endsWith(_tokensFile) || path.contains('/l10n/')) continue;
 
       final lines = entity.readAsLinesSync();
@@ -202,7 +204,10 @@ void main() {
     // وملفات الخطّ موجودة ورخصتها معها.
     final dir = Directory('assets/fonts');
     expect(dir.existsSync(), isTrue, reason: 'مجلد الخطوط مفقود');
-    final files = dir.listSync().map((e) => e.path.split('/').last).toSet();
+    final files = dir
+        .listSync()
+        .map((e) => _posix(e.path).split('/').last)
+        .toSet();
 
     // **كل عائلة نشحنها: مصرَّحة، وملفّها موجود، ورخصتها معه.** OFL 1.1
     // تشترط مرافقة نصّ الرخصة للخطّ، وشحنٌ بلا رخصة مخالفة ترخيص لا سهو

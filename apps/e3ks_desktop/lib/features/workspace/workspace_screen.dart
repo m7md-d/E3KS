@@ -4,22 +4,23 @@
 /// نفسه مكان إسقاط الملف — فلا ينتقل المستخدم بين تخطيطين ولا يفقد سياقه.
 library;
 
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/l10n_extensions.dart';
 import '../../app/theme.dart';
 import '../../data/document_loader.dart';
+import '../../data/file_tree.dart';
 import '../../data/font_service.dart';
 import '../../data/identity_store.dart';
 import '../../data/open_panel.dart';
 import '../../data/openable_files.dart';
 import '../../data/output_writer.dart';
+import '../../data/platform_files.dart';
 import '../../data/settings_store.dart';
 import '../../data/window_frame.dart';
 import '../../data/workspace_store.dart';
@@ -68,8 +69,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<void> _open(String path) async {
     final bytes = Uint8List.fromList(await readFile(path));
+    await _openBytes(path, fileBaseName(path), bytes);
+  }
+
+  Future<void> _openBytes(String path, String name, Uint8List bytes) async {
     if (!mounted) return;
-    await widget.store.open(path, path.split('/').last, bytes);
+    await widget.store.open(path, name, bytes);
 
     // خطوط المستند تُحلّ بعد فتحه مباشرةً: المعاينة تَعِد بشكله الحقيقي،
     // والوعد لا يتحقّق بخطوط ناقصة.
@@ -93,6 +98,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// ويستقرّ في الشجرة على كل حال. وحيث لا لوحة — ويندوز ولينكس، ولا
   /// يخلطان الاثنين أصلًا — يبقى حوار الملفات وزرُّ المجلد في رأس الشجرة.
   Future<void> _browse() async {
+    if (!supportsLocalFolders) {
+      final files = await openFiles(acceptedTypeGroups: const [_openable]);
+      await _intakeDroppedFiles(files);
+      return;
+    }
     final picked = await pickFilesOrFolders(openableExtensions);
     if (picked != null) {
       await _intake(picked);
@@ -102,12 +112,24 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     await _intake([for (final file in files) file.path]);
   }
 
+  Future<void> _intakeDroppedFiles(Iterable<XFile> files) async {
+    for (final file in files) {
+      final name = file.name.isNotEmpty ? file.name : fileBaseName(file.path);
+      final lower = name.toLowerCase();
+      if (!openableExtensions.any((e) => lower.endsWith('.$e'))) continue;
+      final bytes = Uint8List.fromList(await file.readAsBytes());
+      // على الويب `file.path` رابط `blob:` يحمل UUID عشوائيًا لا اسم الملفّ،
+      // فاستعمال `name` يُظهر الاسم الحقيقي في الشجرة وفي التصدير والخصائص.
+      await _openBytes(name, name, bytes);
+    }
+  }
+
   /// يستقبل مسارات مختلطة: المجلد يصير جذرًا، والملفّ المدعوم يُفتح.
   ///
   /// **مشتركٌ بين المستعرض والإفلات**: مصدرهما يختلف وحصيلتهما واحدة.
   Future<void> _intake(Iterable<String> paths) async {
     for (final path in paths) {
-      if (Directory(path).existsSync()) {
+      if (isDirectoryPath(path)) {
         await _openDirectory(path);
         continue;
       }
@@ -120,6 +142,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   /// الباب الثاني: مجلدٌ وما تحته. يصير جذرًا في الشجرة.
   Future<void> _browseFolder() async {
+    if (!supportsLocalFolders) return;
     final path = await getDirectoryPath(
       confirmButtonText: context.l10n.batchConfirmSource,
     );
@@ -129,7 +152,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<void> _openDirectory(String path) async {
     widget.store.addDirectory(path);
-    for (final found in findDocuments(Directory(path))) {
+    for (final found in findDocumentsInPath(path)) {
       await _open(found.path);
     }
   }
@@ -139,6 +162,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// كان يأخذ أوّل ملفٍّ مطابق ثم يخرج، فيهمل البقيّة ويهمل المجلدات معًا.
   Future<void> _dropped(DropDoneDetails details) async {
     setState(() => _dragging = false);
+    if (!supportsLocalFolders) {
+      await _intakeDroppedFiles(details.files);
+      return;
+    }
     await _intake([for (final item in details.files) item.path]);
   }
 
@@ -148,8 +175,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
     // الامتداد يبقى امتداد المصدر: العرض يخرج عرضًا والمستند مستندًا.
     final suggested = suggestedOutputName(document.fileName);
-    final location = await getSaveLocation(suggestedName: suggested);
-    if (location == null) return;
+    String targetPath = suggested;
+    if (supportsLocalFolders) {
+      final location = await getSaveLocation(suggestedName: suggested);
+      if (location == null) return;
+      targetPath = location.path;
+    }
 
     setState(() => _exporting = true);
     final result = await buildOutput(document.bytes, widget.store.plan);
@@ -165,17 +196,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     // **الكتابة تُلتقَط.** كانت تقع خارج أي مُلتقِط، فيبقى الزرّ يدور ولا
     // يظهر ملفّ ولا سبب. والصمت ممنوع (`00` §5): ما لا يُكتب يُقال.
     try {
-      await writeOutput(location.path, result.bytes!);
-    } on FileSystemException catch (error) {
+      await writeOutput(targetPath, result.bytes!);
+    } on Object catch (error) {
       if (!mounted) return;
       setState(() => _exporting = false);
-      await showExportFailed(context, location.path, error.osError?.message);
+      await showExportFailed(context, targetPath, diskErrorMessage(error));
       return;
     }
 
     if (!mounted) return;
     setState(() => _exporting = false);
-    await showExportDone(context, location.path, result.report!);
+    await showExportDone(context, targetPath, result.report!);
   }
 
   @override
@@ -226,7 +257,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                           store: store,
                           compact: compactSidebar,
                           onAddFiles: _browse,
-                          onAddFolder: _browseFolder,
+                          onAddFolder: supportsLocalFolders
+                              ? _browseFolder
+                              : null,
                         ),
                       ),
                       Entrance(

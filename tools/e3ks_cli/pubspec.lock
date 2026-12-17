@@ -23,7 +23,7 @@ packages:
       path: "../../packages/e3ks_engine"
       relative: true
     source: path
-    version: "0.2.2"
+    version: "0.2.3"
   ffi:
     dependency: transitive
     description:

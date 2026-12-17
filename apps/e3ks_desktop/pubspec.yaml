@@ -3,7 +3,7 @@ description: E3KS — اعكس. تطبيق سطح مكتب لعكس الهوية
 publish_to: none
 repository: https://github.com/m7md-d/E3KS
 issue_tracker: https://github.com/m7md-d/E3KS/issues
-version: 0.2.2
+version: 0.2.3
 
 environment:
   sdk: ^3.9.0
@@ -11,6 +11,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_ui: ^1.1.0
   # الترجمة الرسمية: ملفات ARB يقرؤها المترجم بلا برمجة.
   flutter_localizations:
     sdk: flutter

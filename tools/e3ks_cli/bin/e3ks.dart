@@ -341,7 +341,7 @@ void _restyleDir(List<String> args) {
   }
 
   final plan = _parsePlan(utf8.decode(_readOrExit(planPath)));
-  final base = source.absolute.path;
+  final base = source.absolute.path.replaceFirst(RegExp(r'[/\\]+$'), '');
   final entries = <BatchEntry>[];
 
   for (final file in files) {
@@ -351,7 +351,10 @@ void _restyleDir(List<String> args) {
     entries.add(BatchEntry.of(relative, result));
 
     if (result case Ok(:final value)) {
-      _writeAtomically('${out.absolute.path}/$relative', value.bytes);
+      _writeAtomically(
+        '${out.absolute.path}${Platform.pathSeparator}$relative',
+        value.bytes,
+      );
       final report = value.report;
       // بصيغة «الاسم: العدد» لا «العدد اسمًا»: العربية تُعرب المعدود،
       // وصياغةٌ آلية تُخرج «31 خطوط».

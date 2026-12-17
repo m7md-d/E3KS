@@ -6,14 +6,13 @@
 /// ملفٍّ قائم.
 library;
 
-import 'dart:io';
-
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/l10n_extensions.dart';
 import '../../app/theme.dart';
+import '../../data/platform_files.dart';
 import '../../data/set_exporter.dart';
 import '../../data/workspace_store.dart';
 import '../../shared/widgets/app_dialog.dart';
@@ -53,10 +52,7 @@ class _SetExportState extends State<_SetExport> {
       _destination = path;
       _occupied = {
         for (final job in _jobs)
-          if (File(
-            '$path${Platform.pathSeparator}${job.relative}',
-          ).existsSync())
-            job.relative,
+          if (fileExistsAt(path, job.relative)) job.relative,
       };
     });
   }
@@ -70,7 +66,7 @@ class _SetExportState extends State<_SetExport> {
 
   Future<void> _run() async {
     final destination = _destination;
-    if (destination == null) return;
+    if (supportsLocalFolders && destination == null) return;
     setState(() {
       _running = true;
       _done = 0;
@@ -78,7 +74,13 @@ class _SetExportState extends State<_SetExport> {
 
     final result = await exportSet(
       jobs: _jobs,
-      outDirectory: destination,
+      outDirectory: destination ?? 'E3KS-export.zip',
+      memoryBytes: supportsLocalFolders
+          ? null
+          : {
+              for (final file in widget.store.files)
+                file.document.path: file.document.bytes,
+            },
       onProgress: (done, _) {
         if (mounted) setState(() => _done = done);
       },
@@ -130,7 +132,10 @@ class _SetExportState extends State<_SetExport> {
               progress: _running ? t.batchProgress(_done, _jobs.length) : null,
               value: _jobs.isEmpty ? 0 : _done / _jobs.length,
               done: _result != null,
-              canRun: _destination != null && _jobs.isNotEmpty && !_running,
+              canRun:
+                  (!supportsLocalFolders || _destination != null) &&
+                  _jobs.isNotEmpty &&
+                  !_running,
               onRun: _run,
             ),
           ],
@@ -145,11 +150,13 @@ class _SetExportState extends State<_SetExport> {
     shrinkWrap: true,
     padding: const EdgeInsets.symmetric(horizontal: 20),
     children: [
-      _DestinationRow(
-        path: _destination,
-        onChoose: _running ? null : _chooseDestination,
-      ),
-      const SizedBox(height: 14),
+      if (supportsLocalFolders) ...[
+        _DestinationRow(
+          path: _destination,
+          onChoose: _running ? null : _chooseDestination,
+        ),
+        const SizedBox(height: 14),
+      ],
       if (_jobs.isEmpty)
         Text(t.exportSetEmpty, style: Theme.of(context).textTheme.bodySmall)
       else ...[
@@ -192,8 +199,10 @@ class _SetExportState extends State<_SetExport> {
             (label: t.batchUnchanged, value: report.unchanged.length),
           ],
         ),
-        const SizedBox(height: 12),
-        _DestinationRow(path: _destination, onChoose: null),
+        if (supportsLocalFolders) ...[
+          const SizedBox(height: 12),
+          _DestinationRow(path: _destination, onChoose: null),
+        ],
         for (final entry in report.failed) ...[
           const SizedBox(height: 8),
           _Failure(
