@@ -152,32 +152,107 @@ String _rewriteStreamDict(String oldDict, int newLength) {
   return '$cleaned /Filter /FlateDecode /Length $newLength';
 }
 
+/// يحذف مفتاحًا من المستوى الأعلى فقط في القاموس [dict] دون المساس بالقواميس
+/// الفرعية المتداخلة `<<...>>` أو المصفوفات `[...]` أو السلاسل `(...)`.
 String _removeDictEntry(String dict, String key) {
-  final pattern = RegExp('/$key(?=[\\s/<\\[\\(])');
-  var result = dict;
-  while (true) {
-    final m = pattern.firstMatch(result);
-    if (m == null) break;
-    var pos = m.end;
-    while (pos < result.length && _isWsChar(result.codeUnitAt(pos))) {
-      pos++;
+  final out = StringBuffer();
+  final n = dict.length;
+  var i = 0;
+
+  while (i < n) {
+    final c = dict.codeUnitAt(i);
+    if (_isWsChar(c)) {
+      out.writeCharCode(c);
+      i++;
+      continue;
     }
-    final valueEnd = _skipPdfValue(result, pos);
-    result = '${result.substring(0, m.start)} ${result.substring(valueEnd)}';
+    if (c == 0x25) {
+      // تعليق %
+      final start = i;
+      while (i < n &&
+          dict.codeUnitAt(i) != 0x0A &&
+          dict.codeUnitAt(i) != 0x0D) {
+        i++;
+      }
+      out.write(dict.substring(start, i));
+      continue;
+    }
+    if (c != 0x2F) {
+      final end = _skipPdfValue(dict, i);
+      out.write(dict.substring(i, end));
+      i = end;
+      continue;
+    }
+
+    final keyStart = i;
+    var nameEnd = i + 1;
+    while (nameEnd < n &&
+        !_isWsChar(dict.codeUnitAt(nameEnd)) &&
+        !_isPdfDelim(dict.codeUnitAt(nameEnd))) {
+      nameEnd++;
+    }
+    final foundKey = dict.substring(i + 1, nameEnd);
+    var valStart = nameEnd;
+    while (valStart < n && _isWsChar(dict.codeUnitAt(valStart))) {
+      valStart++;
+    }
+    final valEnd = _skipPdfValue(dict, valStart);
+
+    if (foundKey != key) {
+      out.write(dict.substring(keyStart, valEnd));
+    } else {
+      out.write(' ');
+    }
+    i = valEnd;
   }
-  return result;
+
+  return out.toString();
 }
 
 bool _isWsChar(int c) =>
-    c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0C;
+    c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0C || c == 0x00;
+
+bool _isPdfDelim(int c) =>
+    c == 0x28 ||
+    c == 0x29 ||
+    c == 0x3C ||
+    c == 0x3E ||
+    c == 0x5B ||
+    c == 0x5D ||
+    c == 0x7B ||
+    c == 0x7D ||
+    c == 0x2F ||
+    c == 0x25;
 
 int _skipPdfValue(String s, int start) {
-  if (start >= s.length) return s.length;
+  final n = s.length;
+  if (start >= n) return n;
   final c = s.codeUnitAt(start);
-  if (c == 0x3C && start + 1 < s.length && s.codeUnitAt(start + 1) == 0x3C) {
+  if (c == 0x28) {
     var depth = 0;
     var i = start;
-    while (i + 1 < s.length) {
+    while (i < n) {
+      if (s.codeUnitAt(i) == 0x5C) {
+        i += 2;
+        continue;
+      }
+      if (s.codeUnitAt(i) == 0x28) depth++;
+      if (s.codeUnitAt(i) == 0x29) {
+        depth--;
+        if (depth == 0) return i + 1;
+      }
+      i++;
+    }
+    return n;
+  }
+  if (c == 0x3C && start + 1 < n && s.codeUnitAt(start + 1) == 0x3C) {
+    var depth = 0;
+    var i = start;
+    while (i + 1 < n) {
+      if (s.codeUnitAt(i) == 0x28) {
+        i = _skipPdfValue(s, i);
+        continue;
+      }
       if (s.codeUnitAt(i) == 0x3C && s.codeUnitAt(i + 1) == 0x3C) {
         depth++;
         i += 2;
@@ -189,33 +264,43 @@ int _skipPdfValue(String s, int start) {
         i++;
       }
     }
-    return s.length;
+    return n;
+  }
+  if (c == 0x3C) {
+    var i = start + 1;
+    while (i < n && s.codeUnitAt(i) != 0x3E) {
+      i++;
+    }
+    return i < n ? i + 1 : n;
   }
   if (c == 0x5B) {
     var depth = 0;
-    for (var i = start; i < s.length; i++) {
-      if (s[i] == '[') depth++;
-      if (s[i] == ']') {
+    var i = start;
+    while (i < n) {
+      if (s.codeUnitAt(i) == 0x28) {
+        i = _skipPdfValue(s, i);
+        continue;
+      }
+      if (s.codeUnitAt(i) == 0x5B) depth++;
+      if (s.codeUnitAt(i) == 0x5D) {
         depth--;
         if (depth == 0) return i + 1;
       }
+      i++;
     }
-    return s.length;
+    return n;
   }
   // مرجع غير مباشر مثل `12 0 R`
-  final refMatch = RegExp(r'^\d+\s+\d+\s+R').firstMatch(s.substring(start));
-  if (refMatch != null) return start + refMatch.end;
+  final refMatch = RegExp(r'^\d+\s+\d+\s+R\b').matchAsPrefix(s, start);
+  if (refMatch != null) return refMatch.end;
 
   // رمز مفرد (اسم `/FlateDecode` أو رقم `123`)
   var i = start;
-  if (s[i] == '/') i++;
-  while (i < s.length &&
+  if (s.codeUnitAt(i) == 0x2F) i++;
+  while (i < n &&
       !_isWsChar(s.codeUnitAt(i)) &&
-      s[i] != '/' &&
-      s[i] != '[' &&
-      s[i] != '<' &&
-      s[i] != '>') {
+      !_isPdfDelim(s.codeUnitAt(i))) {
     i++;
   }
-  return i;
+  return i == start ? start + 1 : i;
 }

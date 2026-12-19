@@ -17,12 +17,13 @@ Map<String, String> relationshipTargets(
   String relsPart,
   String baseDir,
 ) {
-  final text = package.textOf(relsPart);
-  if (text == null) return const {};
-
   final XmlDocument rels;
   try {
+    final text = package.textOf(relsPart);
+    if (text == null) return const {};
     rels = XmlDocument.parse(text);
+  } on FormatException {
+    return const {};
   } on XmlException {
     return const {};
   }

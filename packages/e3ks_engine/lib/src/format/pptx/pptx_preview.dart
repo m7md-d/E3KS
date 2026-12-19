@@ -72,10 +72,12 @@ final class PptxPreviewExtractor {
   }
 
   XmlDocument? _parse(DocumentPackage package, String partName) {
-    final text = package.textOf(partName);
-    if (text == null) return null;
     try {
+      final text = package.textOf(partName);
+      if (text == null) return null;
       return XmlDocument.parse(text);
+    } on FormatException {
+      return null;
     } on XmlException {
       return null; // الفحص يبلّغ عن الجزء التالف؛ المعاينة تتخطّاه بهدوء.
     }

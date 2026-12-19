@@ -85,11 +85,13 @@ final class StyleBook {
       styleId == null ? defaults : (styles[styleId] ?? defaults).over(defaults);
 
   static StyleBook read(DocumentPackage package) {
-    final text = package.textOf('word/styles.xml');
-    if (text == null) return empty;
     final XmlDocument document;
     try {
+      final text = package.textOf('word/styles.xml');
+      if (text == null) return empty;
       document = XmlDocument.parse(text);
+    } on FormatException {
+      return empty;
     } on XmlException {
       return empty; // الفحص يبلّغ عن الجزء التالف؛ المعاينة تتخطّاه.
     }

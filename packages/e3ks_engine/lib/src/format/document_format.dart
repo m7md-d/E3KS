@@ -63,6 +63,11 @@ abstract interface class DocumentFormat {
 ///
 /// أداة مشتركة لكل صيغة تُنفّذ [DocumentFormat.claims].
 bool declaresContentType(DocumentPackage package, String contentType) {
-  final text = package.textOf(DocumentPackage.contentTypesPart);
+  final String? text;
+  try {
+    text = package.textOf(DocumentPackage.contentTypesPart);
+  } on FormatException {
+    return false;
+  }
   return text != null && text.contains(contentType);
 }

@@ -23,12 +23,13 @@ const Map<String, FontFace> _faces = {
 };
 
 List<EmbeddedFont> readEmbeddedFonts(DocumentPackage package) {
-  final text = package.textOf(_presentation);
-  if (text == null) return const [];
-
   final XmlDocument document;
   try {
+    final text = package.textOf(_presentation);
+    if (text == null) return const [];
     document = XmlDocument.parse(text);
+  } on FormatException {
+    return const [];
   } on XmlException {
     return const [];
   }

@@ -26,12 +26,13 @@ const Map<String, FontFace> _faces = {
 /// **ما لا يُفكّ يُترك.** خطٌّ خرج بلا توقيع صالح لا يُسجَّل: تسجيله يرسم
 /// المستند بمربّعات، والسقوط إلى المسار المعتاد يرسمه بأقرب ما نملك.
 List<EmbeddedFont> readEmbeddedFonts(DocumentPackage package) {
-  final text = package.textOf(_fontTable);
-  if (text == null) return const [];
-
   final XmlDocument table;
   try {
+    final text = package.textOf(_fontTable);
+    if (text == null) return const [];
     table = XmlDocument.parse(text);
+  } on FormatException {
+    return const [];
   } on XmlException {
     return const [];
   }

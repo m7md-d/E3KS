@@ -40,12 +40,16 @@ EngineResult<List<String>> rewriteXmlParts(
   for (final partName in package.partNames) {
     if (classify(partName) == PartClass.other) continue;
 
-    final original = package.textOf(partName);
-    if (original == null) continue;
-
+    final String? original;
     final XmlDocument document;
     try {
+      original = package.textOf(partName);
+      if (original == null) continue;
       document = XmlDocument.parse(original);
+    } on FormatException catch (e) {
+      return Failed([
+        EngineIssue(code: IssueCode.malformedXml, part: partName, detail: '$e'),
+      ]);
     } on XmlException catch (e) {
       return Failed([
         EngineIssue(code: IssueCode.malformedXml, part: partName, detail: '$e'),

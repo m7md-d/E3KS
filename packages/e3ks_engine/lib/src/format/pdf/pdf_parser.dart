@@ -16,7 +16,16 @@ import '../../diagnostics/engine_issue.dart';
 import '../../diagnostics/engine_result.dart';
 
 /// هل تبدأ البايتات بترويسة PDF صالحة (`%PDF-` ضمن أوّل ١٠٢٤ بايت وفق ISO 32000)؟
+///
+/// أرشيفات ZIP (`PK\x03\x04` وغيرها) تُستبعد فورًا كي لا يُخطئ أرشيف OOXML
+/// يحمل اسم ملف يضم `%PDF-` في أول كيلوبايت.
 bool isPdfBytes(Uint8List bytes) {
+  if (bytes.length >= 4 &&
+      bytes[0] == 0x50 &&
+      bytes[1] == 0x4B &&
+      (bytes[2] == 0x03 || bytes[2] == 0x05 || bytes[2] == 0x07)) {
+    return false;
+  }
   final limit = bytes.length < 1024 ? bytes.length : 1024;
   for (var i = 0; i <= limit - 5; i++) {
     if (bytes[i] == 0x25 && // %
@@ -167,6 +176,27 @@ final class PdfDocument {
         // الأحدث (الأول في السلسلة) يغلب على الأقدم.
         xrefEntries.putIfAbsent(e.key, () => e.value);
       }
+
+      // PDF هجين (ISO 32000-1 §7.5.8.4): جدول xref تقليدي يشير إلى /XRefStm.
+      final hybridOff = parsed.xrefStm;
+      if (hybridOff != null &&
+          hybridOff >= 0 &&
+          hybridOff < bytes.length &&
+          !visitedXrefs.contains(hybridOff)) {
+        visitedXrefs.add(hybridOff);
+        final hybrid = _parseXrefAt(bytes, latin, hybridOff);
+        if (hybrid != null) {
+          if (hybrid.size > maxSize) maxSize = hybrid.size;
+          rootRef ??= hybrid.rootRef;
+          infoRef ??= hybrid.infoRef;
+          idArray ??= hybrid.idArray;
+          if (hybrid.hasEncrypt) encrypted = true;
+          for (final e in hybrid.entries.entries) {
+            xrefEntries.putIfAbsent(e.key, () => e.value);
+          }
+        }
+      }
+
       cursor = parsed.prev;
     }
 
@@ -201,12 +231,14 @@ final class PdfDocument {
         objStmGroups.putIfAbsent(entry.value.field2, () => []).add(entry.key);
       }
     }
-    for (final stmId in objStmGroups.keys) {
+    for (final stmEntry in objStmGroups.entries) {
+      final stmId = stmEntry.key;
+      final allowed = stmEntry.value.toSet();
       final stmObj = objects[stmId];
       if (stmObj == null || !stmObj.isStream) continue;
       final decoded = inflatePdfStream(stmObj);
       if (decoded == null) continue;
-      _unpackObjStm(stmObj.dictText, decoded, objects);
+      _unpackObjStm(stmObj.dictText, decoded, objects, allowed);
     }
 
     // فحص التشفير والتوقيع الرقمي داخل الكائنات بعد فك ObjStm أيضًا.
@@ -274,6 +306,7 @@ final class PdfDocument {
       nodeId: pagesId,
       inheritedBox: const [0, 0, 595.3, 841.9],
       inheritedResources: '',
+      inheritedRotate: 0,
       visited: <int>{},
       out: pages,
     );
@@ -347,7 +380,13 @@ Uint8List? inflatePdfStream(PdfObject obj) {
   final columns = _dictIntValue(decodeParms, 'Columns') ?? 1;
   final colors = _dictIntValue(decodeParms, 'Colors') ?? 1;
   final bitsPerComponent = _dictIntValue(decodeParms, 'BitsPerComponent') ?? 8;
-  if (bitsPerComponent != 8) return null;
+  if (bitsPerComponent != 8 ||
+      columns <= 0 ||
+      columns > 1000000 ||
+      colors <= 0 ||
+      colors > 16) {
+    return null;
+  }
   final bpp = colors;
   final rowBytes = columns * bpp;
 
@@ -414,6 +453,7 @@ final class _ParsedXref {
     this.infoRef,
     this.idArray,
     this.prev,
+    this.xrefStm,
     this.hasEncrypt = false,
   });
 
@@ -424,6 +464,7 @@ final class _ParsedXref {
   final String? infoRef;
   final String? idArray;
   final int? prev;
+  final int? xrefStm;
   final bool hasEncrypt;
 }
 
@@ -458,6 +499,7 @@ _ParsedXref? _parseXrefAt(Uint8List bytes, String latin, int offset) {
 
   final w = _dictIntArray(obj.dictText, 'W');
   if (w == null || w.length != 3) return null;
+  if (w.any((v) => v < 0 || v > 8)) return null;
   final size = _dictIntValue(obj.dictText, 'Size') ?? 0;
   final index = _dictIntArray(obj.dictText, 'Index') ?? [0, size];
   final entryLen = w[0] + w[1] + w[2];
@@ -468,6 +510,7 @@ _ParsedXref? _parseXrefAt(Uint8List bytes, String latin, int offset) {
   for (var s = 0; s + 1 < index.length; s += 2) {
     final startObj = index[s];
     final count = index[s + 1];
+    if (startObj < 0 || count < 0) continue;
     for (var i = 0; i < count; i++) {
       if (cursor + entryLen > decoded.length) break;
       final f1 = w[0] == 0 ? 1 : _readBigEndian(decoded, cursor, w[0]);
@@ -538,6 +581,7 @@ _ParsedXref? _parseClassicXref(String latin, int start) {
     infoRef: _dictRefValue(dictText, 'Info'),
     idArray: _dictArrayRaw(dictText, 'ID'),
     prev: _dictIntValue(dictText, 'Prev'),
+    xrefStm: _dictIntValue(dictText, 'XRefStm'),
     hasEncrypt: _hasDictKey(dictText, 'Encrypt'),
   );
 }
@@ -580,6 +624,10 @@ PdfObject? _parseIndirectObjectAt(Uint8List bytes, String latin, int offset) {
 
   if (check + 6 <= latin.length && latin.startsWith('stream', check)) {
     var dataStart = check + 6;
+    while (dataStart < bytes.length &&
+        (bytes[dataStart] == 0x20 || bytes[dataStart] == 0x09)) {
+      dataStart++;
+    }
     if (dataStart < bytes.length && bytes[dataStart] == 0x0D) dataStart++;
     if (dataStart < bytes.length && bytes[dataStart] == 0x0A) dataStart++;
 
@@ -646,10 +694,17 @@ void _unpackObjStm(
   String dictText,
   Uint8List decoded,
   Map<int, PdfObject> objects,
+  Set<int> allowedIds,
 ) {
   final count = _dictIntValue(dictText, 'N');
   final first = _dictIntValue(dictText, 'First');
-  if (count == null || first == null || first > decoded.length) return;
+  if (count == null ||
+      first == null ||
+      count <= 0 ||
+      first < 0 ||
+      first > decoded.length) {
+    return;
+  }
 
   final header = latin1.decode(decoded.sublist(0, first));
   final nums = [
@@ -660,6 +715,7 @@ void _unpackObjStm(
   final full = latin1.decode(decoded);
   for (var i = 0; i < count; i++) {
     final objNum = nums[i * 2];
+    if (!allowedIds.contains(objNum)) continue;
     final relOffset = nums[i * 2 + 1];
     final start = first + relOffset;
     final end = (i + 1 < count)
@@ -685,6 +741,7 @@ void _collectPages({
   required int nodeId,
   required List<double> inheritedBox,
   required String inheritedResources,
+  required int inheritedRotate,
   required Set<int> visited,
   required List<PdfPageInfo> out,
 }) {
@@ -700,6 +757,7 @@ void _collectPages({
   final resDict =
       _resolveSubDict(objects, node.dictText, 'Resources') ??
       inheritedResources;
+  final rotate = _dictIntValue(node.dictText, 'Rotate') ?? inheritedRotate;
 
   if (type == 'Pages') {
     final kidsRaw = _resolveArrayRaw(objects, node.dictText, 'Kids');
@@ -710,6 +768,7 @@ void _collectPages({
         nodeId: ref,
         inheritedBox: box,
         inheritedResources: resDict,
+        inheritedRotate: rotate,
         visited: visited,
         out: out,
       );
@@ -719,8 +778,14 @@ void _collectPages({
 
   if (type != 'Page') return;
 
-  final widthPt = box.length >= 4 ? (box[2] - box[0]).abs() : 595.3;
-  final heightPt = box.length >= 4 ? (box[3] - box[1]).abs() : 841.9;
+  var widthPt = box.length >= 4 ? (box[2] - box[0]).abs() : 595.3;
+  var heightPt = box.length >= 4 ? (box[3] - box[1]).abs() : 841.9;
+  final normRotate = ((rotate % 360) + 360) % 360;
+  if (normRotate == 90 || normRotate == 270) {
+    final tmp = widthPt;
+    widthPt = heightPt;
+    heightPt = tmp;
+  }
 
   final contentIds = <int>[];
   final contentsRef = _dictRefValue(node.dictText, 'Contents');
@@ -895,24 +960,146 @@ int _skipLiteralString(String s, int start) {
   return s.length;
 }
 
+/// يعيد فهرس بداية قيمة المفتاح [key] في المستوى الأعلى من القاموس [dict]،
+/// متخطّيًا القواميس المتداخلة `<<...>>` والمصفوفات `[...]` والسلاسل `(...)`
+/// والسلاسل الستّ عشرية `<...>` والتعليقات `%` فلا يلتقط تطابقًا زائفًا داخلها.
+int? _topLevelValueStart(String dict, String key) {
+  final n = dict.length;
+  var i = 0;
+
+  while (i < n) {
+    final c = dict.codeUnitAt(i);
+    if (_isWs(c)) {
+      i++;
+      continue;
+    }
+    if (c == 0x25) {
+      // تعليق %
+      while (i < n &&
+          dict.codeUnitAt(i) != 0x0A &&
+          dict.codeUnitAt(i) != 0x0D) {
+        i++;
+      }
+      continue;
+    }
+    if (c != 0x2F) {
+      // ليس مفتاحًا: نتخطّى الرمز/القيمة الحالية.
+      i = _skipTopLevelValue(dict, i);
+      continue;
+    }
+    // قراءة اسم المفتاح `/Name`
+    final nameStart = i + 1;
+    i++;
+    while (i < n &&
+        !_isWs(dict.codeUnitAt(i)) &&
+        !_isPdfDelim(dict.codeUnitAt(i))) {
+      i++;
+    }
+    final foundKey = dict.substring(nameStart, i);
+    while (i < n && _isWs(dict.codeUnitAt(i))) {
+      i++;
+    }
+    if (foundKey == key) return i;
+    // نتخطّى قيمة هذا المفتاح بالكامل كي لا نقرأ مفاتيح داخلها.
+    i = _skipTopLevelValue(dict, i);
+  }
+  return null;
+}
+
+bool _isPdfDelim(int b) =>
+    b == 0x28 ||
+    b == 0x29 ||
+    b == 0x3C ||
+    b == 0x3E ||
+    b == 0x5B ||
+    b == 0x5D ||
+    b == 0x7B ||
+    b == 0x7D ||
+    b == 0x2F ||
+    b == 0x25;
+
+int _skipTopLevelValue(String s, int start) {
+  final n = s.length;
+  if (start >= n) return n;
+  final c = s.codeUnitAt(start);
+  if (c == 0x28) return _skipLiteralString(s, start);
+  if (c == 0x3C) {
+    if (start + 1 < n && s.codeUnitAt(start + 1) == 0x3C) {
+      final end = _findMatchingDictEnd(s, start);
+      return end < 0 ? n : end + 2;
+    }
+    var i = start + 1;
+    while (i < n && s.codeUnitAt(i) != 0x3E) {
+      i++;
+    }
+    return i < n ? i + 1 : n;
+  }
+  if (c == 0x5B) {
+    var depth = 0;
+    var i = start;
+    while (i < n) {
+      final ch = s.codeUnitAt(i);
+      if (ch == 0x28) {
+        i = _skipLiteralString(s, i);
+        continue;
+      }
+      if (ch == 0x5B) depth++;
+      if (ch == 0x5D) {
+        depth--;
+        if (depth == 0) return i + 1;
+      }
+      i++;
+    }
+    return n;
+  }
+  if (c == 0x2F) {
+    var i = start + 1;
+    while (i < n && !_isWs(s.codeUnitAt(i)) && !_isPdfDelim(s.codeUnitAt(i))) {
+      i++;
+    }
+    return i;
+  }
+  // مرجع غير مباشر مثل `12 0 R`
+  final refMatch = RegExp(r'^\d+\s+\d+\s+R\b').matchAsPrefix(s, start);
+  if (refMatch != null) return refMatch.end;
+
+  var i = start;
+  while (i < n && !_isWs(s.codeUnitAt(i)) && !_isPdfDelim(s.codeUnitAt(i))) {
+    i++;
+  }
+  return i == start ? start + 1 : i;
+}
+
 bool _hasDictKey(String dict, String key) =>
-    RegExp('/$key(?=[\\s/<\\[\\(])').hasMatch(dict);
+    _topLevelValueStart(dict, key) != null;
 
 bool _isSignatureObject(String dict) =>
     (_dictNameValue(dict, 'Type') == 'Sig' ||
         _dictNameValue(dict, 'FT') == 'Sig') &&
     _hasDictKey(dict, 'ByteRange');
 
-String? _dictNameValue(String dict, String key) =>
-    RegExp('/$key\\s*/([A-Za-z0-9_\\.\\-+]+)').firstMatch(dict)?.group(1);
+String? _dictNameValue(String dict, String key) {
+  final pos = _topLevelValueStart(dict, key);
+  if (pos == null || pos >= dict.length || dict.codeUnitAt(pos) != 0x2F) {
+    return null;
+  }
+  final m = RegExp(r'/([A-Za-z0-9_.\-+]+)').matchAsPrefix(dict, pos);
+  return m?.group(1);
+}
 
 int? _dictIntValue(String dict, String key) {
-  final m = RegExp('/$key\\s+(-?\\d+)(?!\\s+\\d+\\s+R)').firstMatch(dict);
+  final pos = _topLevelValueStart(dict, key);
+  if (pos == null) return null;
+  final m = RegExp(r'(-?\d+)(?!\s+\d+\s+R\b)').matchAsPrefix(dict, pos);
   return m == null ? null : int.tryParse(m.group(1)!);
 }
 
-String? _dictRefValue(String dict, String key) =>
-    RegExp('/$key\\s+(\\d+\\s+\\d+\\s+R)').firstMatch(dict)?.group(1);
+String? _dictRefValue(String dict, String key) {
+  final pos = _topLevelValueStart(dict, key);
+  if (pos == null) return null;
+  final m = RegExp(r'(\d+\s+\d+\s+R)\b').matchAsPrefix(dict, pos);
+  return m?.group(1);
+}
 
 int? _refObjNum(String ref) =>
     RegExp(r'^(\d+)\s+\d+\s+R').firstMatch(ref.trim())?.group(1) != null
@@ -920,17 +1107,13 @@ int? _refObjNum(String ref) =>
     : null;
 
 String? _dictArrayRaw(String dict, String key) {
-  final m = RegExp('/$key\\s*\\[').firstMatch(dict);
-  if (m == null) return null;
-  var depth = 0;
-  for (var i = m.end - 1; i < dict.length; i++) {
-    if (dict[i] == '[') depth++;
-    if (dict[i] == ']') {
-      depth--;
-      if (depth == 0) return dict.substring(m.end - 1, i + 1);
-    }
+  final pos = _topLevelValueStart(dict, key);
+  if (pos == null || pos >= dict.length || dict.codeUnitAt(pos) != 0x5B) {
+    return null;
   }
-  return null;
+  final end = _skipTopLevelValue(dict, pos);
+  if (end <= pos + 1 || dict.codeUnitAt(end - 1) != 0x5D) return null;
+  return dict.substring(pos, end);
 }
 
 String? _resolveArrayRaw(Map<int, PdfObject> objects, String dict, String key) {
@@ -955,7 +1138,7 @@ List<double>? _dictNumArray(String dict, String key) {
   final raw = _dictArrayRaw(dict, key);
   if (raw == null) return null;
   return [
-    for (final m in RegExp(r'-?\d+(?:\.\d+)?').allMatches(raw))
+    for (final m in RegExp(r'[+-]?(?:\d+\.?\d*|\.\d+)').allMatches(raw))
       double.parse(m.group(0)!),
   ];
 }
@@ -966,12 +1149,16 @@ List<int> _extractRefs(String text) => [
 ];
 
 String? _extractSubDict(String dict, String key) {
-  final m = RegExp('/$key\\s*<<').firstMatch(dict);
-  if (m == null) return null;
-  final start = m.end - 2;
-  final end = _findMatchingDictEnd(dict, start);
+  final pos = _topLevelValueStart(dict, key);
+  if (pos == null ||
+      pos + 1 >= dict.length ||
+      dict.codeUnitAt(pos) != 0x3C ||
+      dict.codeUnitAt(pos + 1) != 0x3C) {
+    return null;
+  }
+  final end = _findMatchingDictEnd(dict, pos);
   if (end < 0) return null;
-  return dict.substring(start + 2, end);
+  return dict.substring(pos + 2, end);
 }
 
 String? _resolveSubDict(Map<int, PdfObject> objects, String dict, String key) {

@@ -45,21 +45,30 @@ final class DocxPreviewExtractor {
       final kind = _kindFor(partName);
       if (kind == null) continue;
 
-      final text = package.textOf(partName);
+      final String? text;
+      try {
+        text = package.textOf(partName);
+      } on FormatException {
+        continue; // الفحص يبلّغ عن الجزء التالف؛ المعاينة تتخطّاه.
+      }
       if (text == null) continue;
 
       final builder = _SectionBuilder(maxPages);
       var index = 0;
-      for (final child in _bodyChildren(text)) {
-        if (builder.full) break;
-        // `w:sectPr` يصف القسم الذي **ينتهي** عنده (`02` §7/1)، فيُحلّ به
-        // مقاسُ كل صفحةٍ معلَّقة بدأت قبله.
-        final mark = _sectionMark(child);
-        for (final block in _readBlocks(child, book)) {
-          builder.add(index, block);
+      try {
+        for (final child in _bodyChildren(text)) {
+          if (builder.full) break;
+          // `w:sectPr` يصف القسم الذي **ينتهي** عنده (`02` §7/1)، فيُحلّ به
+          // مقاسُ كل صفحةٍ معلَّقة بدأت قبله.
+          final mark = _sectionMark(child);
+          for (final block in _readBlocks(child, book)) {
+            builder.add(index, block);
+          }
+          if (mark != null) builder.resolveUpTo(index, mark);
+          index++;
         }
-        if (mark != null) builder.resolveUpTo(index, mark);
-        index++;
+      } on XmlException {
+        continue; // الفحص يبلّغ عن الجزء التالف؛ المعاينة تتخطّاه.
       }
       final pages = builder.finish();
 

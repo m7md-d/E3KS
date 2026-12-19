@@ -118,16 +118,25 @@ List<EngineIssue> scanXmlPartsStreamed(
     final partClass = classify(partName);
     if (partClass == PartClass.other) continue;
 
-    final text = package.textOf(partName);
-    if (text == null) continue;
-
     final pass = _StreamPass(textShape);
     try {
+      final text = package.textOf(partName);
+      if (text == null) continue;
       for (final event in parseEvents(text, validateNesting: true)) {
         pass.handle(event, (element) {
           onElement(element, partName, partClass);
         });
       }
+    } on FormatException catch (e) {
+      warnings.add(
+        EngineIssue(
+          code: IssueCode.malformedXml,
+          severity: IssueSeverity.warning,
+          part: partName,
+          detail: '$e',
+        ),
+      );
+      continue;
     } on XmlException catch (e) {
       warnings.add(
         EngineIssue(

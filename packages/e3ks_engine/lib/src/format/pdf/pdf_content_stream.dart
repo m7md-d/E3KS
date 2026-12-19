@@ -133,6 +133,12 @@ PdfStreamScan scanPdfStream(
           'SCN':
         final isStroke =
             op == 'RG' || op == 'G' || op == 'K' || op == 'SC' || op == 'SCN';
+        if (op == 'rg') state.fillCs = 'DeviceRGB';
+        if (op == 'RG') state.strokeCs = 'DeviceRGB';
+        if (op == 'g') state.fillCs = 'DeviceGray';
+        if (op == 'G') state.strokeCs = 'DeviceGray';
+        if (op == 'k') state.fillCs = 'DeviceCMYK';
+        if (op == 'K') state.strokeCs = 'DeviceCMYK';
         final csName = isStroke ? state.strokeCs : state.fillCs;
         final color = _decodeColorOp(op, operands, csName, colorSpaces);
         if (color != null) {
@@ -249,10 +255,12 @@ PdfStreamRewrite rewritePdfStream(
       case 'cs':
         if (operands.isNotEmpty && operands.last.kind == _TokKind.name) {
           state.fillCs = operands.last.text.substring(1);
+          state.fillCsDirty = false;
         }
       case 'CS':
         if (operands.isNotEmpty && operands.last.kind == _TokKind.name) {
           state.strokeCs = operands.last.text.substring(1);
+          state.strokeCsDirty = false;
         }
       case 'rg' ||
           'RG' ||
@@ -266,24 +274,65 @@ PdfStreamRewrite rewritePdfStream(
           'SCN':
         final isStroke =
             op == 'RG' || op == 'G' || op == 'K' || op == 'SC' || op == 'SCN';
-        final csName = isStroke ? state.strokeCs : state.fillCs;
+        final isScopedOp =
+            op == 'sc' || op == 'SC' || op == 'scn' || op == 'SCN';
+        final origCs = switch (op) {
+          'rg' || 'RG' => 'DeviceRGB',
+          'g' || 'G' => 'DeviceGray',
+          'k' || 'K' => 'DeviceCMYK',
+          _ => isStroke ? state.strokeCs : state.fillCs,
+        };
         final decoded = _decodeColorOpWithSpan(
           op,
           operands,
           tok,
-          csName,
+          origCs,
           colorSpaces,
         );
-        if (decoded != null) {
-          final target = colorMap[decoded.color];
-          if (target != null && target != decoded.color) {
-            final rgbOp = isStroke ? 'RG' : 'rg';
+        final target = decoded == null ? null : colorMap[decoded.color];
+        if (decoded != null && target != null && target != decoded.color) {
+          final rgbOp = isStroke ? 'RG' : 'rg';
+          edits.add((
+            start: decoded.start,
+            end: decoded.end,
+            replacement: '${_formatRgb(target)} $rgbOp',
+          ));
+          counts[decoded.color] = (counts[decoded.color] ?? 0) + 1;
+          // تبديل لون من فضاء غير DeviceRGB إلى rg/RG يغيّر الفضاء الجاري في PDF
+          // إلى DeviceRGB؛ نحفظ الفضاء الأصلي لنستعيده قبل أي sc/SC لاحق لم يُبدَّل.
+          if (isStroke) {
+            state.strokeCs = origCs;
+            state.strokeCsDirty = origCs != null && origCs != 'DeviceRGB';
+          } else {
+            state.fillCs = origCs;
+            state.fillCsDirty = origCs != null && origCs != 'DeviceRGB';
+          }
+        } else if (isScopedOp) {
+          final isDirty = isStroke ? state.strokeCsDirty : state.fillCsDirty;
+          if (isDirty && origCs != null) {
+            final insertAt =
+                decoded?.start ??
+                (operands.isNotEmpty ? operands.first.start : tok.start);
+            final csOp = isStroke ? 'CS' : 'cs';
             edits.add((
-              start: decoded.start,
-              end: decoded.end,
-              replacement: '${_formatRgb(target)} $rgbOp',
+              start: insertAt,
+              end: insertAt,
+              replacement: '/$origCs $csOp ',
             ));
-            counts[decoded.color] = (counts[decoded.color] ?? 0) + 1;
+            if (isStroke) {
+              state.strokeCsDirty = false;
+            } else {
+              state.fillCsDirty = false;
+            }
+          }
+        } else {
+          // rg/g/k أو RG/G/K غير مبدَّلة تعيد ضبط فضاء اللون صراحةً.
+          if (isStroke) {
+            state.strokeCs = origCs;
+            state.strokeCsDirty = false;
+          } else {
+            state.fillCs = origCs;
+            state.fillCsDirty = false;
           }
         }
     }
@@ -325,6 +374,8 @@ PdfStreamRewrite rewritePdfStream(
 final class _GState {
   String? fillCs;
   String? strokeCs;
+  bool fillCsDirty = false;
+  bool strokeCsDirty = false;
   HexColor? fillColor;
   HexColor? strokeColor;
   double? fontSize;
@@ -332,6 +383,8 @@ final class _GState {
   _GState copy() => _GState()
     ..fillCs = fillCs
     ..strokeCs = strokeCs
+    ..fillCsDirty = fillCsDirty
+    ..strokeCsDirty = strokeCsDirty
     ..fillColor = fillColor
     ..strokeColor = strokeColor
     ..fontSize = fontSize;
@@ -482,14 +535,29 @@ String? _extractReadableText(String op, List<_Token> operands) {
 
   final cleaned = buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
   if (cleaned.isEmpty) return null;
-  // نحتفظ بالعيّنة فقط إن كانت حروفًا مقروءة (ليست رموز تحكّم أو معرّفات CMap خام).
+  // نحتفظ بالعيّنة فقط إن كانت حروفًا مقروءة (ليست رموز تحكّم أو معرّفات CMap
+  // خام مثل `!"#$%&` التي تولّدها خطوط macOS/CoreGraphics المقتطعة).
   var printable = 0;
+  var alphaNum = 0;
+  var nonSpace = 0;
   for (final code in cleaned.runes) {
-    if ((code >= 0x20 && code <= 0x7E) || (code >= 0x0600 && code <= 0x06FF)) {
+    final isAsciiPrintable = code >= 0x20 && code <= 0x7E;
+    final isArabic = code >= 0x0600 && code <= 0x06FF;
+    if (isAsciiPrintable || isArabic) {
       printable++;
+    }
+    if (code != 0x20) {
+      nonSpace++;
+      final isLetterOrDigit =
+          (code >= 0x30 && code <= 0x39) ||
+          (code >= 0x41 && code <= 0x5A) ||
+          (code >= 0x61 && code <= 0x7A) ||
+          isArabic;
+      if (isLetterOrDigit) alphaNum++;
     }
   }
   if (printable < cleaned.runes.length * 0.7) return null;
+  if (nonSpace == 0 || alphaNum * 2 < nonSpace) return null;
   return cleaned.length <= 60 ? cleaned : '${cleaned.substring(0, 59)}…';
 }
 
@@ -542,6 +610,7 @@ List<_Token> _tokenize(Uint8List bytes) {
   final tokens = <_Token>[];
   final n = bytes.length;
   var i = 0;
+  var inInlineImage = false;
 
   bool isWs(int b) =>
       b == 0x20 ||
@@ -625,6 +694,7 @@ List<_Token> _tokenize(Uint8List bytes) {
           }
           i++;
         }
+        if (depth > 0) i = n;
         final end = i <= n ? i : n;
         tokens.add(
           _Token(
@@ -686,10 +756,14 @@ List<_Token> _tokenize(Uint8List bytes) {
         i++;
       }
       final end = i <= n ? i : n;
+      final innerEnd = (end > start + 1 && bytes[end - 1] == 0x5D)
+          ? end - 1
+          : end;
+      final innerStart = start + 1 <= innerEnd ? start + 1 : innerEnd;
       tokens.add(
         _Token(
           _TokKind.array,
-          latin1.decode(Uint8List.sublistView(bytes, start + 1, end - 1)),
+          latin1.decode(Uint8List.sublistView(bytes, innerStart, innerEnd)),
           start,
           end,
         ),
@@ -723,21 +797,27 @@ List<_Token> _tokenize(Uint8List bytes) {
       continue;
     }
     final word = latin1.decode(Uint8List.sublistView(bytes, start, i));
+    if (word == 'BI') {
+      inInlineImage = true;
+    }
     // صورة مضمّنة `BI ... ID <binary> EI`: نتخطّى بايتاتها الخام بالكامل.
-    if (word == 'ID' && tokens.isNotEmpty) {
-      // نبحث عن `EI` مسبوقًا بفراغ ومتبوعًا بفراغ أو نهاية التدفّق.
+    if (word == 'ID' && inInlineImage) {
+      inInlineImage = false;
+      // نبحث عن `EI` مسبوقًا بفراغ ومتبوعًا بفراغ أو فاصل أو نهاية التدفّق.
       var p = i + 1;
+      var foundEi = false;
       while (p + 2 <= n) {
         if (bytes[p] == 0x45 &&
             bytes[p + 1] == 0x49 &&
             isWs(bytes[p - 1]) &&
             (p + 2 == n || isWs(bytes[p + 2]) || isDelim(bytes[p + 2]))) {
           p += 2;
+          foundEi = true;
           break;
         }
         p++;
       }
-      i = p;
+      i = foundEi ? p : n;
       continue;
     }
     final isNumber = _numberPattern.hasMatch(word);
