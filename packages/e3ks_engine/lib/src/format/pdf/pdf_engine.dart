@@ -42,7 +42,11 @@ EngineResult<InspectionReport> inspectPdf(Uint8List bytes) {
     for (final streamId in page.contentStreamIds) {
       final raw = doc.decodeStream(streamId);
       if (raw == null) continue;
-      final scan = scanPdfStream(raw, colorSpaces: page.colorSpaceComponents);
+      final scan = scanPdfStream(
+        raw,
+        colorSpaces: page.colorSpaceComponents,
+        fontToUnicode: page.fontToUnicode,
+      );
       for (final hit in scan.hits) {
         colors
             .putIfAbsent(hit.color, ColorAccumulator.new)
@@ -57,7 +61,11 @@ EngineResult<InspectionReport> inspectPdf(Uint8List bytes) {
       final xCtx = ScanContext(xPart, PartClass.content);
       final raw = doc.decodeStream(xId);
       if (raw == null) continue;
-      final scan = scanPdfStream(raw, colorSpaces: page.colorSpaceComponents);
+      final scan = scanPdfStream(
+        raw,
+        colorSpaces: page.colorSpaceComponents,
+        fontToUnicode: page.fontToUnicode,
+      );
       for (final hit in scan.hits) {
         colors
             .putIfAbsent(hit.color, ColorAccumulator.new)

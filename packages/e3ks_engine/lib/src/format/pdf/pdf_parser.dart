@@ -64,6 +64,47 @@ final class PdfObject {
   bool get isStream => streamBytes != null;
 }
 
+/// جدول فكّ رموز الخط (`/ToUnicode` CMap) من رموز المحارف إلى Unicode.
+final class PdfToUnicodeMap {
+  const PdfToUnicodeMap({required this.oneByte, required this.twoByte});
+
+  final Map<int, String> oneByte;
+  final Map<int, String> twoByte;
+
+  bool get isEmpty => oneByte.isEmpty && twoByte.isEmpty;
+
+  /// يفكّ بايتات سلسلة PDF (عبر رموز ٢-بايت أولًا ثم ١-بايت) إلى نص Unicode.
+  String decode(Uint8List bytes) {
+    final out = StringBuffer();
+    var i = 0;
+    while (i < bytes.length) {
+      if (twoByte.isNotEmpty && i + 1 < bytes.length) {
+        final code2 = (bytes[i] << 8) | bytes[i + 1];
+        final mapped2 = twoByte[code2];
+        if (mapped2 != null) {
+          out.write(mapped2);
+          i += 2;
+          continue;
+        }
+      }
+      if (oneByte.isNotEmpty) {
+        final mapped1 = oneByte[bytes[i]];
+        if (mapped1 != null) {
+          out.write(mapped1);
+          i++;
+          continue;
+        }
+      }
+      if (twoByte.isNotEmpty && oneByte.isEmpty && i + 1 < bytes.length) {
+        i += 2;
+      } else {
+        i++;
+      }
+    }
+    return out.toString();
+  }
+}
+
 /// صفحة واحدة مستخرَجة من شجرة `/Pages`.
 final class PdfPageInfo {
   const PdfPageInfo({
@@ -71,22 +112,38 @@ final class PdfPageInfo {
     required this.objNum,
     required this.widthPt,
     required this.heightPt,
+    this.originXPt = 0,
+    this.originYPt = 0,
     required this.contentStreamIds,
     required this.xObjectIds,
+    this.xObjectByName = const {},
+    this.xObjectMatrices = const {},
     required this.colorSpaceComponents,
+    this.fontToUnicode = const {},
   });
 
   final int pageNumber;
   final int objNum;
   final double widthPt;
   final double heightPt;
+  final double originXPt;
+  final double originYPt;
   final List<int> contentStreamIds;
 
   /// تدفّقات `Form XObject` القابلة للوصول من هذه الصفحة.
   final List<int> xObjectIds;
 
+  /// خريطة اسم الـForm XObject (مثل `Fm1`) إلى رقم كائنه لاستدعائه في موضعه عند `Do`.
+  final Map<String, int> xObjectByName;
+
+  /// مصفوفة `/Matrix` إن صرّح بها `Form XObject` (٦ أرقام).
+  final Map<int, List<double>> xObjectMatrices;
+
   /// عدد مكوّنات فضاءات اللون المسمّاة في موارد الصفحة (مثل `/CS1 -> 3`).
   final Map<String, int> colorSpaceComponents;
+
+  /// جداول `/ToUnicode` للخطوط المعرَّفة في موارد الصفحة (مثل `F1 -> CMap`).
+  final Map<String, PdfToUnicodeMap> fontToUnicode;
 }
 
 /// مستند PDF مفتوح وجاهز للفحص والتحويل والمعاينة.
@@ -804,9 +861,24 @@ void _collectPages({
     if (arr != null) contentIds.addAll(_extractRefs(arr));
   }
 
+  final originXPt = box.length >= 4 ? (box[0] < box[2] ? box[0] : box[2]) : 0.0;
+  final originYPt = box.length >= 4 ? (box[1] < box[3] ? box[1] : box[3]) : 0.0;
+
   final colorSpaces = _resolveColorSpaces(objects, resDict);
+  final fontMaps = _resolveFontToUnicode(objects, resDict);
   final xObjects = <int>[];
-  _collectFormXObjects(objects, resDict, xObjects, <int>{}, colorSpaces);
+  final xObjectByName = <String, int>{};
+  final xObjectMatrices = <int, List<double>>{};
+  _collectFormXObjects(
+    objects,
+    resDict,
+    xObjects,
+    xObjectByName,
+    xObjectMatrices,
+    <int>{},
+    colorSpaces,
+    fontMaps,
+  );
 
   out.add(
     PdfPageInfo(
@@ -814,9 +886,14 @@ void _collectPages({
       objNum: nodeId,
       widthPt: widthPt > 0 ? widthPt : 595.3,
       heightPt: heightPt > 0 ? heightPt : 841.9,
+      originXPt: originXPt,
+      originYPt: originYPt,
       contentStreamIds: contentIds,
       xObjectIds: xObjects,
+      xObjectByName: xObjectByName,
+      xObjectMatrices: xObjectMatrices,
       colorSpaceComponents: colorSpaces,
+      fontToUnicode: fontMaps,
     ),
   );
 }
@@ -825,24 +902,166 @@ void _collectFormXObjects(
   Map<int, PdfObject> objects,
   String resDict,
   List<int> out,
+  Map<String, int> byName,
+  Map<int, List<double>> matrices,
   Set<int> seen,
   Map<String, int> colorSpaces,
+  Map<String, PdfToUnicodeMap> fontMaps,
 ) {
   final xObjDict = _resolveSubDict(objects, resDict, 'XObject');
   if (xObjDict == null) return;
 
-  for (final ref in _extractRefs(xObjDict)) {
-    if (!seen.add(ref)) continue;
+  final namedRe = RegExp(r'/([A-Za-z0-9_.\-+]+)\s+(\d+)\s+\d+\s+R\b');
+  for (final m in namedRe.allMatches(xObjDict)) {
+    final name = m.group(1)!;
+    final ref = int.parse(m.group(2)!);
     final obj = objects[ref];
     if (obj == null || !obj.isStream) continue;
     if (_dictNameValue(obj.dictText, 'Subtype') != 'Form') continue;
+    byName.putIfAbsent(name, () => ref);
+    final mat = _dictNumArray(obj.dictText, 'Matrix');
+    if (mat != null && mat.length == 6) {
+      matrices[ref] = mat;
+    }
+    if (!seen.add(ref)) continue;
     out.add(ref);
     final childRes = _resolveSubDict(objects, obj.dictText, 'Resources');
     if (childRes != null) {
       colorSpaces.addAll(_resolveColorSpaces(objects, childRes));
-      _collectFormXObjects(objects, childRes, out, seen, colorSpaces);
+      fontMaps.addAll(_resolveFontToUnicode(objects, childRes));
+      _collectFormXObjects(
+        objects,
+        childRes,
+        out,
+        byName,
+        matrices,
+        seen,
+        colorSpaces,
+        fontMaps,
+      );
     }
   }
+}
+
+Map<String, PdfToUnicodeMap> _resolveFontToUnicode(
+  Map<int, PdfObject> objects,
+  String resDict,
+) {
+  final result = <String, PdfToUnicodeMap>{};
+  final fontDict = _resolveSubDict(objects, resDict, 'Font');
+  if (fontDict == null) return result;
+
+  final entryRe = RegExp(r'/([A-Za-z0-9_.\-+]+)\s+(\d+)\s+\d+\s+R\b');
+  for (final m in entryRe.allMatches(fontDict)) {
+    final fontName = m.group(1)!;
+    final fontId = int.parse(m.group(2)!);
+    final fontObj = objects[fontId];
+    if (fontObj == null) continue;
+    final toUniRef = _dictRefValue(fontObj.dictText, 'ToUnicode');
+    if (toUniRef == null) continue;
+    final toUniId = _refObjNum(toUniRef);
+    final toUniObj = toUniId == null ? null : objects[toUniId];
+    if (toUniObj == null || !toUniObj.isStream) continue;
+    final decoded = inflatePdfStream(toUniObj);
+    if (decoded == null) continue;
+    final parsed = _parseToUnicodeCMap(latin1.decode(decoded));
+    if (!parsed.isEmpty) result[fontName] = parsed;
+  }
+  return result;
+}
+
+PdfToUnicodeMap _parseToUnicodeCMap(String cmap) {
+  final oneByte = <int, String>{};
+  final twoByte = <int, String>{};
+
+  void put(int code, int srcByteLen, String unicode) {
+    if (unicode.isEmpty) return;
+    if (srcByteLen >= 2) {
+      twoByte[code] = unicode;
+    } else {
+      oneByte[code] = unicode;
+    }
+  }
+
+  // ١ — beginbfchar ... endbfchar
+  final bfCharBlock = RegExp(r'beginbfchar([\s\S]*?)endbfchar');
+  final pairRe = RegExp(r'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>');
+  for (final block in bfCharBlock.allMatches(cmap)) {
+    for (final m in pairRe.allMatches(block.group(1)!)) {
+      final srcHex = m.group(1)!;
+      final dstHex = m.group(2)!;
+      final code = int.tryParse(srcHex, radix: 16);
+      if (code == null) continue;
+      put(code, (srcHex.length + 1) ~/ 2, _hexToUtf16String(dstHex));
+    }
+  }
+
+  // ٢ — beginbfrange ... endbfrange
+  final bfRangeBlock = RegExp(r'beginbfrange([\s\S]*?)endbfrange');
+  final rangeDirectRe = RegExp(
+    r'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>',
+  );
+  final rangeArrayRe = RegExp(
+    r'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]+)\]',
+  );
+  for (final block in bfRangeBlock.allMatches(cmap)) {
+    final body = block.group(1)!;
+    for (final m in rangeArrayRe.allMatches(body)) {
+      final srcHex = m.group(1)!;
+      final start = int.tryParse(srcHex, radix: 16);
+      final end = int.tryParse(m.group(2)!, radix: 16);
+      if (start == null || end == null || end < start || end - start > 4096) {
+        continue;
+      }
+      final byteLen = (srcHex.length + 1) ~/ 2;
+      final dsts = [
+        for (final d in RegExp(r'<([0-9A-Fa-f]+)>').allMatches(m.group(3)!))
+          d.group(1)!,
+      ];
+      for (var i = 0; i < dsts.length && start + i <= end; i++) {
+        put(start + i, byteLen, _hexToUtf16String(dsts[i]));
+      }
+    }
+    for (final m in rangeDirectRe.allMatches(body)) {
+      final srcHex = m.group(1)!;
+      final start = int.tryParse(srcHex, radix: 16);
+      final end = int.tryParse(m.group(2)!, radix: 16);
+      final dstHex = m.group(3)!;
+      if (start == null || end == null || end < start || end - start > 4096) {
+        continue;
+      }
+      final byteLen = (srcHex.length + 1) ~/ 2;
+      final baseUnits = _hexToUtf16Units(dstHex);
+      if (baseUnits.isEmpty) continue;
+      for (var code = start; code <= end; code++) {
+        final delta = code - start;
+        final units = List<int>.of(baseUnits);
+        units[units.length - 1] = (units.last + delta) & 0xFFFF;
+        put(code, byteLen, String.fromCharCodes(units));
+      }
+    }
+  }
+
+  return PdfToUnicodeMap(oneByte: oneByte, twoByte: twoByte);
+}
+
+List<int> _hexToUtf16Units(String hex) {
+  final padded = hex.length.isOdd ? '${hex}0' : hex;
+  if (padded.length == 2) {
+    final v = int.tryParse(padded, radix: 16);
+    return v == null ? const [] : [v];
+  }
+  final units = <int>[];
+  for (var i = 0; i + 4 <= padded.length; i += 4) {
+    final u = int.tryParse(padded.substring(i, i + 4), radix: 16);
+    if (u != null) units.add(u);
+  }
+  return units;
+}
+
+String _hexToUtf16String(String hex) {
+  final units = _hexToUtf16Units(hex);
+  return units.isEmpty ? '' : String.fromCharCodes(units);
 }
 
 Map<String, int> _resolveColorSpaces(

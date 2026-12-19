@@ -6,10 +6,12 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../inspect/color_usage.dart';
 import '../../inspect/hex_color.dart';
+import 'pdf_parser.dart';
 
 /// ظهور لون واحد داخل تدفّق محتوى PDF.
 final class PdfColorHit {
@@ -20,13 +22,14 @@ final class PdfColorHit {
   String? sample;
 }
 
-/// مستطيل ملوّن مستخرَج للمعاينة.
+/// مستطيل ملوّن مستخرَج للمعاينة (بإحداثيات الصفحة الحقيقية بعد تطبيق CTM).
 final class PdfRectItem {
   const PdfRectItem({
     required this.xPt,
     required this.yPt,
     required this.widthPt,
     required this.heightPt,
+    required this.order,
     this.fill,
     this.stroke,
   });
@@ -35,16 +38,27 @@ final class PdfRectItem {
   final double yPt;
   final double widthPt;
   final double heightPt;
+  final int order;
   final HexColor? fill;
   final HexColor? stroke;
 }
 
-/// مقطع نصّي مقروء مستخرَج للمعاينة.
+/// مقطع نصّي مقروء مستخرَج للمعاينة بموضعه الحقيقي وترتيب رسمه.
 final class PdfTextItem {
-  const PdfTextItem({required this.text, required this.color, this.sizePt});
+  const PdfTextItem({
+    required this.text,
+    required this.color,
+    required this.order,
+    this.xPt,
+    this.yPt,
+    this.sizePt,
+  });
 
   final String text;
   final HexColor? color;
+  final int order;
+  final double? xPt;
+  final double? yPt;
   final double? sizePt;
 }
 
@@ -74,23 +88,95 @@ final class PdfStreamRewrite {
   final Map<HexColor, int> countsByColor;
 }
 
-/// يفحص تدفّق محتوى PDF ويستخرج ألوانه وعناصر المعاينة.
+/// يفحص تدفّق محتوى PDF ويستخرج ألوانه وعناصر المعاينة بإحداثيات الصفحة الحقيقية.
+///
+/// إذا مُرّرت [resolveFormXObject]، تُستدعى عند كل أمر `/Name Do` لرسم تدفّق
+/// `Form XObject` في موضعه الحقيقي ضمن ترتيب الرسم وبمصفوفة التحويل الحالية.
 PdfStreamScan scanPdfStream(
   Uint8List streamBytes, {
   Map<String, int> colorSpaces = const {},
+  Map<String, PdfToUnicodeMap> fontToUnicode = const {},
+  ({Uint8List bytes, List<double>? matrix})? Function(String name)?
+  resolveFormXObject,
 }) {
-  final tokens = _tokenize(streamBytes);
   final hits = <PdfColorHit>[];
   final rects = <PdfRectItem>[];
   final texts = <PdfTextItem>[];
+  final orderBox = [0];
 
+  _scanStreamInto(
+    streamBytes: streamBytes,
+    colorSpaces: colorSpaces,
+    fontToUnicode: fontToUnicode,
+    resolveFormXObject: resolveFormXObject,
+    initialState: _GState(),
+    hits: hits,
+    rects: rects,
+    texts: texts,
+    orderBox: orderBox,
+    activeForms: <String>{},
+    depth: 0,
+  );
+
+  return PdfStreamScan(hits: hits, rects: rects, texts: texts);
+}
+
+void _scanStreamInto({
+  required Uint8List streamBytes,
+  required Map<String, int> colorSpaces,
+  required Map<String, PdfToUnicodeMap> fontToUnicode,
+  required ({Uint8List bytes, List<double>? matrix})? Function(String name)?
+  resolveFormXObject,
+  required _GState initialState,
+  required List<PdfColorHit> hits,
+  required List<PdfRectItem> rects,
+  required List<PdfTextItem> texts,
+  required List<int> orderBox,
+  required Set<String> activeForms,
+  required int depth,
+}) {
+  final tokens = _tokenize(streamBytes);
   final stateStack = <_GState>[];
-  var state = _GState();
+  var state = initialState.copy();
   var inText = false;
+  var textMat = _Mat.identity;
+  var lineMat = _Mat.identity;
+  var textLeading = 0.0;
+
   PdfColorHit? pendingFillHit;
   final pendingRects = <(double, double, double, double)>[];
+  final pendingPathPts = <(double, double)>[];
+  var pathHasCurves = false;
 
   final operands = <_Token>[];
+
+  void emitPendingPath(bool paintsFill, bool paintsStroke) {
+    final toEmit = <(double, double, double, double)>[...pendingRects];
+    // كثير من مولّدات PDF (Word/Chrome/Quartz) ترسم المستطيل بـ m l l l h f بدل re f.
+    if (!pathHasCurves &&
+        pendingPathPts.length >= 4 &&
+        pendingPathPts.length <= 5) {
+      final box = _rectFromAxisAlignedPath(pendingPathPts);
+      if (box != null) toEmit.add(box);
+    }
+    for (final r in toEmit) {
+      final t = state.ctm.transformRect(r.$1, r.$2, r.$3, r.$4);
+      rects.add(
+        PdfRectItem(
+          xPt: t.$1,
+          yPt: t.$2,
+          widthPt: t.$3,
+          heightPt: t.$4,
+          order: orderBox[0]++,
+          fill: paintsFill ? state.fillColor : null,
+          stroke: paintsStroke ? state.strokeColor : null,
+        ),
+      );
+    }
+    pendingRects.clear();
+    pendingPathPts.clear();
+    pathHasCurves = false;
+  }
 
   for (final tok in tokens) {
     if (tok.kind != _TokKind.operator) {
@@ -104,15 +190,76 @@ PdfStreamScan scanPdfStream(
         stateStack.add(state.copy());
       case 'Q':
         if (stateStack.isNotEmpty) state = stateStack.removeLast();
+      case 'cm':
+        if (operands.length >= 6) {
+          final n = operands.length;
+          final a = _numOf(operands[n - 6]);
+          final b = _numOf(operands[n - 5]);
+          final c = _numOf(operands[n - 4]);
+          final d = _numOf(operands[n - 3]);
+          final e = _numOf(operands[n - 2]);
+          final f = _numOf(operands[n - 1]);
+          if (a != null &&
+              b != null &&
+              c != null &&
+              d != null &&
+              e != null &&
+              f != null) {
+            state.ctm = _Mat(a, b, c, d, e, f).multiply(state.ctm);
+          }
+        }
       case 'BT':
         inText = true;
+        textMat = _Mat.identity;
+        lineMat = _Mat.identity;
       case 'ET':
         inText = false;
       case 'Tf':
         if (operands.length >= 2) {
+          final nameTok = operands[operands.length - 2];
+          if (nameTok.kind == _TokKind.name) {
+            state.fontName = nameTok.text.substring(1);
+          }
           final sz = _numOf(operands[operands.length - 1]);
           if (sz != null && sz > 0) state.fontSize = sz;
         }
+      case 'TL':
+        if (operands.isNotEmpty) {
+          final v = _numOf(operands.last);
+          if (v != null) textLeading = v;
+        }
+      case 'Tm':
+        if (operands.length >= 6) {
+          final n = operands.length;
+          final a = _numOf(operands[n - 6]);
+          final b = _numOf(operands[n - 5]);
+          final c = _numOf(operands[n - 4]);
+          final d = _numOf(operands[n - 3]);
+          final e = _numOf(operands[n - 2]);
+          final f = _numOf(operands[n - 1]);
+          if (a != null &&
+              b != null &&
+              c != null &&
+              d != null &&
+              e != null &&
+              f != null) {
+            textMat = _Mat(a, b, c, d, e, f);
+            lineMat = textMat;
+          }
+        }
+      case 'Td' || 'TD':
+        if (operands.length >= 2) {
+          final tx = _numOf(operands[operands.length - 2]);
+          final ty = _numOf(operands[operands.length - 1]);
+          if (tx != null && ty != null) {
+            if (op == 'TD') textLeading = -ty;
+            lineMat = _Mat.translate(tx, ty).multiply(lineMat);
+            textMat = lineMat;
+          }
+        }
+      case 'T*':
+        lineMat = _Mat.translate(0, -textLeading).multiply(lineMat);
+        textMat = lineMat;
       case 'cs':
         if (operands.isNotEmpty && operands.last.kind == _TokKind.name) {
           state.fillCs = operands.last.text.substring(1);
@@ -165,27 +312,75 @@ PdfStreamScan scanPdfStream(
             pendingRects.add((x, y, w, h));
           }
         }
+      case 'm' || 'l':
+        if (operands.length >= 2) {
+          final x = _numOf(operands[operands.length - 2]);
+          final y = _numOf(operands[operands.length - 1]);
+          if (x != null && y != null && pendingPathPts.length < 8) {
+            pendingPathPts.add((x, y));
+          }
+        }
+      case 'c' || 'v' || 'y':
+        pathHasCurves = true;
       case 'f' || 'F' || 'f*' || 'S' || 's' || 'B' || 'B*' || 'b' || 'b*':
         final paintsFill = op != 'S' && op != 's';
         final paintsStroke = op != 'f' && op != 'F' && op != 'f*';
-        for (final r in pendingRects) {
-          rects.add(
-            PdfRectItem(
-              xPt: r.$1,
-              yPt: r.$2,
-              widthPt: r.$3,
-              heightPt: r.$4,
-              fill: paintsFill ? state.fillColor : null,
-              stroke: paintsStroke ? state.strokeColor : null,
-            ),
-          );
+        emitPendingPath(paintsFill, paintsStroke);
+      case 'Do':
+        if (resolveFormXObject != null &&
+            depth < 8 &&
+            operands.isNotEmpty &&
+            operands.last.kind == _TokKind.name) {
+          final formName = operands.last.text.substring(1);
+          if (activeForms.add(formName)) {
+            final form = resolveFormXObject(formName);
+            if (form != null) {
+              final childState = state.copy();
+              final m = form.matrix;
+              if (m != null && m.length == 6) {
+                childState.ctm = _Mat(
+                  m[0],
+                  m[1],
+                  m[2],
+                  m[3],
+                  m[4],
+                  m[5],
+                ).multiply(childState.ctm);
+              }
+              _scanStreamInto(
+                streamBytes: form.bytes,
+                colorSpaces: colorSpaces,
+                fontToUnicode: fontToUnicode,
+                resolveFormXObject: resolveFormXObject,
+                initialState: childState,
+                hits: hits,
+                rects: rects,
+                texts: texts,
+                orderBox: orderBox,
+                activeForms: activeForms,
+                depth: depth + 1,
+              );
+            }
+            activeForms.remove(formName);
+          }
         }
-        pendingRects.clear();
       case 'n':
         pendingRects.clear();
+        pendingPathPts.clear();
+        pathHasCurves = false;
       case 'Tj' || 'TJ' || "'" || '"':
-        final sample = _extractReadableText(op, operands);
+        if (op == "'" || op == '"') {
+          lineMat = _Mat.translate(0, -textLeading).multiply(lineMat);
+          textMat = lineMat;
+        }
+        final cmap = state.fontName == null
+            ? null
+            : fontToUnicode[state.fontName!];
+        final sample = _extractReadableText(op, operands, toUnicode: cmap);
         if (sample != null && sample.isNotEmpty) {
+          final shortSample = sample.length <= 60
+              ? sample
+              : '${sample.substring(0, 59)}…';
           if (pendingFillHit != null && pendingFillHit.sample == null) {
             // إذا تلا اللون نصّ مباشرة فدوره نصّ حتى لو ضُبط قبل BT.
             if (pendingFillHit.role == ColorRole.shapeFill) {
@@ -194,19 +389,26 @@ PdfStreamScan scanPdfStream(
                 pendingFillHit = PdfColorHit(
                   color: pendingFillHit.color,
                   role: ColorRole.text,
-                  sample: sample,
+                  sample: shortSample,
                 );
                 hits[idx] = pendingFillHit;
               }
             } else {
-              pendingFillHit.sample = sample;
+              pendingFillHit.sample = shortSample;
             }
           }
+          final pos = state.ctm.transformPoint(textMat.e, textMat.f);
+          final effSize =
+              ((state.fontSize ?? 11.0) * textMat.scaleY * state.ctm.scaleY)
+                  .abs();
           texts.add(
             PdfTextItem(
               text: sample,
               color: state.fillColor,
-              sizePt: state.fontSize,
+              order: orderBox[0]++,
+              xPt: pos.$1,
+              yPt: pos.$2,
+              sizePt: effSize > 1.0 ? effSize : state.fontSize,
             ),
           );
         }
@@ -214,8 +416,6 @@ PdfStreamScan scanPdfStream(
 
     operands.clear();
   }
-
-  return PdfStreamScan(hits: hits, rects: rects, texts: texts);
 }
 
 /// يعيد كتابة أوامر الألوان المطابقة في [colorMap] بدقّة بايتية دون المساس
@@ -371,6 +571,76 @@ PdfStreamRewrite rewritePdfStream(
 
 // ── حالة الرسوميات وتحويل الألوان ──────────────────────────────────
 
+final class _Mat {
+  const _Mat(this.a, this.b, this.c, this.d, this.e, this.f);
+
+  static const _Mat identity = _Mat(1, 0, 0, 1, 0, 0);
+
+  factory _Mat.translate(double tx, double ty) => _Mat(1, 0, 0, 1, tx, ty);
+
+  final double a, b, c, d, e, f;
+
+  double get scaleY => math.sqrt(c * c + d * d);
+
+  _Mat multiply(_Mat other) => _Mat(
+    a * other.a + b * other.c,
+    a * other.b + b * other.d,
+    c * other.a + d * other.c,
+    c * other.b + d * other.d,
+    e * other.a + f * other.c + other.e,
+    e * other.b + f * other.d + other.f,
+  );
+
+  (double, double) transformPoint(double x, double y) =>
+      (a * x + c * y + e, b * x + d * y + f);
+
+  (double, double, double, double) transformRect(
+    double x,
+    double y,
+    double w,
+    double h,
+  ) {
+    final p1 = transformPoint(x, y);
+    final p2 = transformPoint(x + w, y);
+    final p3 = transformPoint(x, y + h);
+    final p4 = transformPoint(x + w, y + h);
+    final minX = math.min(math.min(p1.$1, p2.$1), math.min(p3.$1, p4.$1));
+    final maxX = math.max(math.max(p1.$1, p2.$1), math.max(p3.$1, p4.$1));
+    final minY = math.min(math.min(p1.$2, p2.$2), math.min(p3.$2, p4.$2));
+    final maxY = math.max(math.max(p1.$2, p2.$2), math.max(p3.$2, p4.$2));
+    return (minX, minY, maxX - minX, maxY - minY);
+  }
+}
+
+(double, double, double, double)? _rectFromAxisAlignedPath(
+  List<(double, double)> pts,
+) {
+  final unique = <(double, double)>[];
+  for (final p in pts) {
+    if (unique.isNotEmpty &&
+        (unique.first.$1 - p.$1).abs() < 0.5 &&
+        (unique.first.$2 - p.$2).abs() < 0.5) {
+      continue;
+    }
+    unique.add(p);
+  }
+  if (unique.length != 4) return null;
+  var minX = unique.first.$1, maxX = minX;
+  var minY = unique.first.$2, maxY = minY;
+  for (final p in unique) {
+    if (p.$1 < minX) minX = p.$1;
+    if (p.$1 > maxX) maxX = p.$1;
+    if (p.$2 < minY) minY = p.$2;
+    if (p.$2 > maxY) maxY = p.$2;
+  }
+  for (final p in unique) {
+    final onX = (p.$1 - minX).abs() < 0.5 || (p.$1 - maxX).abs() < 0.5;
+    final onY = (p.$2 - minY).abs() < 0.5 || (p.$2 - maxY).abs() < 0.5;
+    if (!onX || !onY) return null;
+  }
+  return (minX, minY, maxX - minX, maxY - minY);
+}
+
 final class _GState {
   String? fillCs;
   String? strokeCs;
@@ -378,7 +648,9 @@ final class _GState {
   bool strokeCsDirty = false;
   HexColor? fillColor;
   HexColor? strokeColor;
+  String? fontName;
   double? fontSize;
+  _Mat ctm = _Mat.identity;
 
   _GState copy() => _GState()
     ..fillCs = fillCs
@@ -387,7 +659,9 @@ final class _GState {
     ..strokeCsDirty = strokeCsDirty
     ..fillColor = fillColor
     ..strokeColor = strokeColor
-    ..fontSize = fontSize;
+    ..fontName = fontName
+    ..fontSize = fontSize
+    ..ctm = ctm;
 }
 
 HexColor? _decodeColorOp(
@@ -510,12 +784,30 @@ String _formatRgb(HexColor color) {
 double? _numOf(_Token tok) =>
     tok.kind == _TokKind.number ? double.tryParse(tok.text) : null;
 
-String? _extractReadableText(String op, List<_Token> operands) {
+String? _extractReadableText(
+  String op,
+  List<_Token> operands, {
+  PdfToUnicodeMap? toUnicode,
+}) {
   final buf = StringBuffer();
   void appendString(_Token t) {
     if (t.kind != _TokKind.string) return;
-    final decoded = _decodePdfString(t.text);
-    buf.write(decoded);
+    final rawBytes = _decodePdfStringBytes(t.text);
+    if (rawBytes.isEmpty) return;
+    if (toUnicode != null) {
+      buf.write(toUnicode.decode(rawBytes));
+    } else if (rawBytes.length >= 2 &&
+        rawBytes[0] == 0xFE &&
+        rawBytes[1] == 0xFF) {
+      // UTF-16BE مع BOM
+      final units = <int>[];
+      for (var i = 2; i + 1 < rawBytes.length; i += 2) {
+        units.add((rawBytes[i] << 8) | rawBytes[i + 1]);
+      }
+      buf.write(String.fromCharCodes(units));
+    } else if (t.text.startsWith('(')) {
+      buf.write(latin1.decode(rawBytes));
+    }
   }
 
   if (op == 'TJ') {
@@ -523,7 +815,12 @@ String? _extractReadableText(String op, List<_Token> operands) {
       if (o.kind == _TokKind.array) {
         final inner = _tokenize(Uint8List.fromList(latin1.encode(o.text)));
         for (final it in inner) {
-          appendString(it);
+          if (it.kind == _TokKind.number) {
+            final kern = double.tryParse(it.text);
+            if (kern != null && kern < -180) buf.write(' ');
+          } else {
+            appendString(it);
+          }
         }
       }
     }
@@ -542,7 +839,12 @@ String? _extractReadableText(String op, List<_Token> operands) {
   var nonSpace = 0;
   for (final code in cleaned.runes) {
     final isAsciiPrintable = code >= 0x20 && code <= 0x7E;
-    final isArabic = code >= 0x0600 && code <= 0x06FF;
+    final isArabic =
+        (code >= 0x0600 && code <= 0x06FF) ||
+        (code >= 0x0750 && code <= 0x077F) ||
+        (code >= 0x08A0 && code <= 0x08FF) ||
+        (code >= 0xFB50 && code <= 0xFDFF) ||
+        (code >= 0xFE70 && code <= 0xFEFF);
     if (isAsciiPrintable || isArabic) {
       printable++;
     }
@@ -557,41 +859,72 @@ String? _extractReadableText(String op, List<_Token> operands) {
     }
   }
   if (printable < cleaned.runes.length * 0.7) return null;
-  if (nonSpace == 0 || alphaNum * 2 < nonSpace) return null;
-  return cleaned.length <= 60 ? cleaned : '${cleaned.substring(0, 59)}…';
+  if (nonSpace == 0 || (toUnicode == null && alphaNum * 2 < nonSpace)) {
+    return null;
+  }
+  return cleaned;
 }
 
-String _decodePdfString(String raw) {
+Uint8List _decodePdfStringBytes(String raw) {
   if (raw.startsWith('(') && raw.endsWith(')')) {
     final inner = raw.substring(1, raw.length - 1);
-    final out = StringBuffer();
+    final out = <int>[];
     for (var i = 0; i < inner.length; i++) {
-      final c = inner[i];
-      if (c == r'\' && i + 1 < inner.length) {
+      final c = inner.codeUnitAt(i);
+      if (c == 0x5C && i + 1 < inner.length) {
         i++;
-        switch (inner[i]) {
-          case 'n':
-            out.write(' ');
-          case 'r':
-            out.write(' ');
-          case 't':
-            out.write(' ');
-          case '(':
-            out.write('(');
-          case ')':
-            out.write(')');
-          case r'\':
-            out.write(r'\');
-          default:
-            out.write(inner[i]);
+        final next = inner.codeUnitAt(i);
+        // تهريب ثماني `\ddd` (1 إلى 3 أرقام 0..7)
+        if (next >= 0x30 && next <= 0x37) {
+          var oct = next - 0x30;
+          for (var k = 0; k < 2 && i + 1 < inner.length; k++) {
+            final d = inner.codeUnitAt(i + 1);
+            if (d >= 0x30 && d <= 0x37) {
+              oct = (oct << 3) | (d - 0x30);
+              i++;
+            } else {
+              break;
+            }
+          }
+          out.add(oct & 0xFF);
+        } else {
+          switch (next) {
+            case 0x6E: // n
+              out.add(0x0A);
+            case 0x72: // r
+              out.add(0x0D);
+            case 0x74: // t
+              out.add(0x09);
+            case 0x62: // b
+              out.add(0x08);
+            case 0x66: // f
+              out.add(0x0C);
+            case 0x0D:
+              if (i + 1 < inner.length && inner.codeUnitAt(i + 1) == 0x0A) i++;
+            case 0x0A:
+              break;
+            default:
+              out.add(next & 0xFF);
+          }
         }
       } else {
-        out.write(c);
+        out.add(c & 0xFF);
       }
     }
-    return out.toString();
+    return Uint8List.fromList(out);
   }
-  return '';
+  if (raw.startsWith('<') && raw.endsWith('>') && !raw.startsWith('<<')) {
+    final hex = raw.substring(1, raw.length - 1).replaceAll(RegExp(r'\s+'), '');
+    if (hex.isEmpty) return Uint8List(0);
+    final padded = hex.length.isOdd ? '${hex}0' : hex;
+    final out = <int>[];
+    for (var i = 0; i + 1 < padded.length; i += 2) {
+      final b = int.tryParse(padded.substring(i, i + 2), radix: 16);
+      if (b != null) out.add(b);
+    }
+    return Uint8List.fromList(out);
+  }
+  return Uint8List(0);
 }
 
 // ── محلّل الرموز (PDF Content Stream Tokenizer) ─────────────────────

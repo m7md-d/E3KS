@@ -284,6 +284,79 @@ Q
           .toList();
       expect(shapeFills, contains('#B03F27'));
     });
+
+    test(
+      'المعاينة لا ترسم غطاءً أبيض فوق الصفحة ولا تحوّل الحدود الفارغة إلى تعبئة مصمتة',
+      () {
+        final trapPdf = _buildClassicPdf(
+          contentStream: '''
+1 1 1 rg 0 0 612 792 re f
+0.8 0.8 0.8 RG 20 20 572 752 re S
+q 0.25 0 0 0.25 0 0 cm 0.1216 0.2196 0.3922 rg 160 2800 2000 320 re f Q
+BT /F1 18 Tf 1 1 1 rg 60 720 Td (Visible Title) Tj ET
+0.7725 0.3529 0.0667 rg 40 460 500 140 re f
+1 1 1 rg 60 480 200 100 re f
+BT /F1 14 Tf 0.1216 0.2196 0.3922 rg 75 530 Td (Card Text) Tj ET
+''',
+        );
+
+        final outcome = (previewBytes(trapPdf) as Ok<PreviewOutcome>).value;
+        final page = outcome.preview.sections.first.pages.first;
+        final blocks = page.blocks.whereType<ShapeBlock>().toList();
+
+        // ١ — لا يوجد أي مستطيل أبيض بملء الصفحة يغطّي المحتوى.
+        expect(
+          blocks.any(
+            (b) =>
+                b.fill?.value == '#FFFFFF' &&
+                (b.frame?.widthPt ?? 0) > 500 &&
+                (b.frame?.heightPt ?? 0) > 500,
+          ),
+          isFalse,
+        );
+        // ٢ — الإطار الفارغ (#CCCCCC بـ re S) لم يُحوَّل إلى تعبئة مصمتة.
+        expect(blocks.any((b) => b.fill?.value == '#CCCCCC'), isFalse);
+        // ٣ — البنر الكحلي يسبق العنوان الأبيض في ترتيب الرسم (لا يغطّيه) وبأبعاد CTM الحقيقية.
+        final bannerIdx = blocks.indexWhere((b) => b.fill?.value == '#1F3864');
+        final titleIdx = blocks.indexWhere(
+          (b) => b.paragraphs.any(
+            (p) => p.runs.any((r) => r.text.contains('Visible Title')),
+          ),
+        );
+        expect(bannerIdx, greaterThanOrEqualTo(0));
+        expect(titleIdx, greaterThan(bannerIdx));
+        expect(blocks[bannerIdx].frame!.widthPt, closeTo(500, 1.0));
+        expect(blocks[bannerIdx].frame!.heightPt, closeTo(80, 1.0));
+        // ٤ — البطاقة البيضاء الصغيرة فوق المستطيل البرتقالي محفوظة وتسبق نصّها.
+        final cardIdx = blocks.indexWhere((b) => b.fill?.value == '#FFFFFF');
+        final cardTextIdx = blocks.indexWhere(
+          (b) => b.paragraphs.any(
+            (p) => p.runs.any((r) => r.text.contains('Card Text')),
+          ),
+        );
+        expect(cardIdx, greaterThan(0));
+        expect(cardTextIdx, greaterThan(cardIdx));
+      },
+    );
+
+    test(
+      'صفحة بمسارات منحنية فقط (بلا مستطيلات أو نص) تعرض شرائط ألوانها بدل ورقة بيضاء',
+      () {
+        final curvesOnly = _buildClassicPdf(
+          contentStream: '''
+1 1 1 rg 0 0 612 792 re f
+0.1216 0.2196 0.3922 rg 100 100 m 200 300 300 300 400 100 c f
+''',
+        );
+        final outcome = (previewBytes(curvesOnly) as Ok<PreviewOutcome>).value;
+        final page = outcome.preview.sections.first.pages.first;
+        final fills = page.blocks
+            .whereType<ParagraphBlock>()
+            .map((b) => b.paragraph.fill?.value)
+            .toList();
+        expect(fills, contains('#1F3864'));
+      },
+    );
   });
 
   group('PDF 1.5+ الحديث (XRef Stream + ObjStm + Form XObject + ICCBased)', () {
