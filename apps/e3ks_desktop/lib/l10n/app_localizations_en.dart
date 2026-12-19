@@ -20,7 +20,7 @@ class LEn extends L {
   String get languageName => 'English';
 
   @override
-  String get dropHere => 'Drop a Word or PowerPoint file here';
+  String get dropHere => 'Drop a Word, PowerPoint, or PDF file here';
 
   @override
   String get orDivider => '— or —';
@@ -29,7 +29,8 @@ class LEn extends L {
   String get chooseFile => 'Choose a file…';
 
   @override
-  String get supported => 'Supported formats: .docx and .pptx';
+  String get supported =>
+      'Supported formats: .docx, .pptx, and .pdf (colours only)';
 
   @override
   String get reading => 'Reading the document…';
@@ -437,11 +438,33 @@ class LEn extends L {
 
   @override
   String get errUnsupportedFormat =>
-      'This format is not supported. Supported today: Word (.docx) and PowerPoint (.pptx).';
+      'This format is not supported. Supported today: Word (.docx), PowerPoint (.pptx), and PDF (.pdf).';
 
   @override
   String get errForeignPartTouched =>
       'Internal fault: the format tried to write a part it does not own, so the export was stopped.';
+
+  @override
+  String get errEncryptedPdf =>
+      'This PDF is encrypted or password-protected and cannot be modified safely.';
+
+  @override
+  String get errSignedPdf =>
+      'This PDF is digitally signed — editing it would invalidate the signature.';
+
+  @override
+  String get errMalformedPdf =>
+      'This PDF is damaged or uses an unsupported structure and cannot be safely processed.';
+
+  @override
+  String get pdfFontsUnsupported =>
+      'PDF support swaps vector and text colours only — embedded fonts and raster images are preserved as-is.';
+
+  @override
+  String get partPdfPages => 'PDF page';
+
+  @override
+  String get partPdfXObject => 'Vector object';
 
   @override
   String get licensesTitle => 'Component licenses';
@@ -893,6 +916,9 @@ class LEn extends L {
 
   @override
   String get formatPptx => 'PowerPoint';
+
+  @override
+  String get formatPdf => 'PDF (colours only)';
 
   @override
   String get scopeFileOnly => 'This file only';

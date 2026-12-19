@@ -119,7 +119,7 @@ abstract class L {
   /// No description provided for @dropHere.
   ///
   /// In ar, this message translates to:
-  /// **'أفلِت ملف Word أو PowerPoint هنا'**
+  /// **'أفلِت ملف Word أو PowerPoint أو PDF هنا'**
   String get dropHere;
 
   /// No description provided for @orDivider.
@@ -137,7 +137,7 @@ abstract class L {
   /// No description provided for @supported.
   ///
   /// In ar, this message translates to:
-  /// **'الصيغ المدعومة: ‎.docx‎ و‎.pptx‎'**
+  /// **'الصيغ المدعومة: ‎.docx‎ و‎.pptx‎ و‎.pdf‎ (ألوان فقط)'**
   String get supported;
 
   /// No description provided for @reading.
@@ -869,7 +869,7 @@ abstract class L {
   /// No description provided for @errUnsupportedFormat.
   ///
   /// In ar, this message translates to:
-  /// **'هذه الصيغة غير مدعومة. المدعوم اليوم: Word ‏(.docx) و PowerPoint ‏(.pptx).'**
+  /// **'هذه الصيغة غير مدعومة. المدعوم اليوم: Word ‏(.docx) و PowerPoint ‏(.pptx) و PDF ‏(.pdf).'**
   String get errUnsupportedFormat;
 
   /// No description provided for @errForeignPartTouched.
@@ -877,6 +877,42 @@ abstract class L {
   /// In ar, this message translates to:
   /// **'خلل داخلي: حاولت الصيغة الكتابة في جزء لا تملكه، فأُوقف التصدير.'**
   String get errForeignPartTouched;
+
+  /// No description provided for @errEncryptedPdf.
+  ///
+  /// In ar, this message translates to:
+  /// **'ملف PDF هذا مشفّر أو محمي بكلمة مرور — لا يُعدَّل حفاظًا على سلامته.'**
+  String get errEncryptedPdf;
+
+  /// No description provided for @errSignedPdf.
+  ///
+  /// In ar, this message translates to:
+  /// **'ملف PDF هذا موقَّع رقميًا — أي تعديل يُبطل التوقيع، فأُوقفت العملية.'**
+  String get errSignedPdf;
+
+  /// No description provided for @errMalformedPdf.
+  ///
+  /// In ar, this message translates to:
+  /// **'ملف PDF تالف أو بنيته غير مدعومة، فتعذّرت قراءته بأمان.'**
+  String get errMalformedPdf;
+
+  /// No description provided for @pdfFontsUnsupported.
+  ///
+  /// In ar, this message translates to:
+  /// **'دعم PDF يبدّل الألوان المتجهية والنصوص فقط — الخطوط المضمّنة والصور لا تُعدَّل.'**
+  String get pdfFontsUnsupported;
+
+  /// No description provided for @partPdfPages.
+  ///
+  /// In ar, this message translates to:
+  /// **'صفحة PDF'**
+  String get partPdfPages;
+
+  /// No description provided for @partPdfXObject.
+  ///
+  /// In ar, this message translates to:
+  /// **'عنصر رسومي'**
+  String get partPdfXObject;
 
   /// No description provided for @licensesTitle.
   ///
@@ -1609,6 +1645,12 @@ abstract class L {
   /// In ar, this message translates to:
   /// **'PowerPoint'**
   String get formatPptx;
+
+  /// No description provided for @formatPdf.
+  ///
+  /// In ar, this message translates to:
+  /// **'PDF (ألوان فقط)'**
+  String get formatPdf;
 
   /// No description provided for @scopeFileOnly.
   ///

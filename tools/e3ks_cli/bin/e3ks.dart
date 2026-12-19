@@ -54,21 +54,13 @@ Never _failWith(List<EngineIssue> issues) {
   exit(65);
 }
 
-DocumentPackage _openOrExit(Uint8List bytes) {
-  final opened = DocumentPackage.open(bytes);
-  if (opened case Failed(:final issues)) _failWith(issues);
-  return (opened as Ok<DocumentPackage>).value;
-}
-
 void _inspect(List<String> args) {
   if (args.isEmpty) {
     stderr.writeln('✖ ${m.ui["noFile"]}');
     exit(64);
   }
-  final package = _openOrExit(_readOrExit(args.first));
-  final detected = formatFor(package);
-  if (detected case Failed(:final issues)) _failWith(issues);
-  final result = (detected as Ok<DocumentFormat>).value.inspect(package);
+  final result = inspectBytes(_readOrExit(args.first));
+  if (result case Failed(:final issues)) _failWith(issues);
   final report = (result as Ok<InspectionReport>).value;
 
   if (args.contains('--json')) {
@@ -284,7 +276,13 @@ StylePlan _parsePlan(String source) {
 ///
 /// **للعثور على الملفات وحدها.** الصيغة الفعلية يقرّرها المحرّك من محتوى
 /// الملف (`formatFor`)، فملفٌ أُعيدت تسميته يُعالَج بما هو أو يسقط بتقرير.
-const Set<String> _documentExtensions = {'.docx', '.pptx', '.ppsx', '.potx'};
+const Set<String> _documentExtensions = {
+  '.docx',
+  '.pptx',
+  '.ppsx',
+  '.potx',
+  '.pdf',
+};
 
 /// كتابة ذرّية: مؤقّت ثم إعادة تسمية — `00` §١/٣.
 void _writeAtomically(String path, Uint8List bytes) {

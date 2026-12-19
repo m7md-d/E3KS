@@ -118,6 +118,8 @@ String formatBytes(int bytes) {
 
 /// اسم الجزء كما يفهمه المستخدم، لا كما هو في الأرشيف.
 String partLabel(L t, String partName) {
+  if (partName.startsWith('pdf/xobject')) return t.partPdfXObject;
+  if (partName.startsWith('pdf/')) return t.partPdfPages;
   if (partName.contains('notesSlides') || partName.contains('notesMasters')) {
     return t.partNotes;
   }
@@ -149,6 +151,7 @@ String partLabel(L t, String partName) {
 String formatLabel(L t, FormatId id) => switch (id) {
   FormatId.docx => t.formatDocx,
   FormatId.pptx => t.formatPptx,
+  FormatId.pdf => t.formatPdf,
 };
 
 /// صياغة مشكلة من المحرّك بلغة المستخدم.
@@ -170,6 +173,9 @@ String issueText(L t, EngineIssue issue) => switch (issue.code) {
   ),
   IssueCode.unsupportedFormat => t.errUnsupportedFormat,
   IssueCode.foreignPartTouched => t.errForeignPartTouched,
+  IssueCode.encryptedPdf => t.errEncryptedPdf,
+  IssueCode.signedPdf => t.errSignedPdf,
+  IssueCode.malformedPdf => t.errMalformedPdf,
 };
 
 /// أسباب الفشل التي حُفظت وقت التحميل، مصاغةً الآن بلغة المستخدم.

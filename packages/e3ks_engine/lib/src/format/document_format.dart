@@ -18,7 +18,7 @@ import '../transform/style_plan.dart';
 import '../transform/transform_report.dart';
 
 /// الصيغ التي يعرفها المحرّك. الاسم رمز لا نصّ معروض (`01`).
-enum FormatId { docx, pptx }
+enum FormatId { docx, pptx, pdf }
 
 abstract interface class DocumentFormat {
   FormatId get id;

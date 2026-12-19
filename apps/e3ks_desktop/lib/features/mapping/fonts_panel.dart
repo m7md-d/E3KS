@@ -25,6 +25,13 @@ class FontsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final report = store.report;
     final t = context.l10n;
+    if (store.document?.format == FormatId.pdf) {
+      return Padding(
+        padding: const EdgeInsets.all(Metrics.gutter),
+        child: EmptyNote(text: t.pdfFontsUnsupported, icon: LucideIcons.type),
+      );
+    }
+
     // **الفحص خارج مسار أوّل رسمة**، فالصفحة تُعرَض قبل أن يصل. ولوحةٌ بيضاء
     // في تلك اللحظة تقول «لا شيء هنا» وهي كاذبة (`00` §5).
     if (report == null) {

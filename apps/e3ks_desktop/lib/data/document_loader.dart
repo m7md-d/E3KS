@@ -93,19 +93,11 @@ Future<LoadResult> loadDocument(
   Uint8List bytes, {
   int? maxPages = firstPages,
 }) => runOffUi(() {
-  final opened = DocumentPackage.open(bytes);
-  if (opened case Failed(:final issues)) {
+  final result = previewBytes(bytes, maxPages: maxPages);
+  if (result case Failed(:final issues)) {
     return (document: null, failure: LoadFailure(issues));
   }
-  final package = (opened as Ok<DocumentPackage>).value;
-
-  // الصيغة تُقرَّر من محتوى الحاوية. الواجهة لا تعرف Word من PowerPoint،
-  // ولا تحتاج: إضافة صيغة ثالثة لا تغيّر سطرًا هنا.
-  final detected = formatFor(package);
-  if (detected case Failed(:final issues)) {
-    return (document: null, failure: LoadFailure(issues));
-  }
-  final format = (detected as Ok<DocumentFormat>).value;
+  final outcome = (result as Ok<PreviewOutcome>).value;
 
   return (
     document: LoadedDocument(
@@ -113,8 +105,8 @@ Future<LoadResult> loadDocument(
       fileName: fileName,
       bytes: bytes,
       report: null,
-      preview: format.preview(package, maxPages: maxPages),
-      format: format.id,
+      preview: outcome.preview,
+      format: outcome.format,
     ),
     failure: null,
   );
@@ -125,12 +117,7 @@ Future<LoadResult> loadDocument(
 /// `null` عند تعذّره — والمستند معروضٌ على كل حال، فلا يُسقَط ما نجح لأجل
 /// ما فشل. وأسباب العطب الحقيقية يبلّغها فتحُ الملف قبل هذا بدفعة.
 Future<InspectionReport?> loadInspection(Uint8List bytes) => runOffUi(() {
-  final opened = DocumentPackage.open(bytes);
-  if (opened case Failed()) return null;
-  final package = (opened as Ok<DocumentPackage>).value;
-  final detected = formatFor(package);
-  if (detected case Failed()) return null;
-  final inspected = (detected as Ok<DocumentFormat>).value.inspect(package);
+  final inspected = inspectBytes(bytes);
   return inspected is Ok<InspectionReport> ? inspected.value : null;
 });
 
@@ -140,12 +127,8 @@ Future<InspectionReport?> loadInspection(Uint8List bytes) => runOffUi(() {
 /// ٧٪ من زمن الاستخراج، وحملُها يُبقي عشرات الميغابايت في الذاكرة بين
 /// مرحلتين — وهو ما نتخلّص منه لا ما نزيده.
 Future<DocumentPreview?> loadFullPreview(Uint8List bytes) => runOffUi(() {
-  final opened = DocumentPackage.open(bytes);
-  if (opened case Failed()) return null;
-  final package = (opened as Ok<DocumentPackage>).value;
-  final detected = formatFor(package);
-  if (detected case Failed()) return null;
-  return (detected as Ok<DocumentFormat>).value.preview(package);
+  final result = previewBytes(bytes);
+  return result is Ok<PreviewOutcome> ? result.value.preview : null;
 });
 
 /// نتيجة التصدير: بايتات جاهزة، أو أسباب المنع.

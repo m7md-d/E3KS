@@ -20,7 +20,7 @@ class LAr extends L {
   String get languageName => 'العربية';
 
   @override
-  String get dropHere => 'أفلِت ملف Word أو PowerPoint هنا';
+  String get dropHere => 'أفلِت ملف Word أو PowerPoint أو PDF هنا';
 
   @override
   String get orDivider => 'ــ أو ــ';
@@ -29,7 +29,8 @@ class LAr extends L {
   String get chooseFile => 'اختر ملف…';
 
   @override
-  String get supported => 'الصيغ المدعومة: ‎.docx‎ و‎.pptx‎';
+  String get supported =>
+      'الصيغ المدعومة: ‎.docx‎ و‎.pptx‎ و‎.pdf‎ (ألوان فقط)';
 
   @override
   String get reading => 'جارٍ قراءة المستند…';
@@ -443,11 +444,33 @@ class LAr extends L {
 
   @override
   String get errUnsupportedFormat =>
-      'هذه الصيغة غير مدعومة. المدعوم اليوم: Word ‏(.docx) و PowerPoint ‏(.pptx).';
+      'هذه الصيغة غير مدعومة. المدعوم اليوم: Word ‏(.docx) و PowerPoint ‏(.pptx) و PDF ‏(.pdf).';
 
   @override
   String get errForeignPartTouched =>
       'خلل داخلي: حاولت الصيغة الكتابة في جزء لا تملكه، فأُوقف التصدير.';
+
+  @override
+  String get errEncryptedPdf =>
+      'ملف PDF هذا مشفّر أو محمي بكلمة مرور — لا يُعدَّل حفاظًا على سلامته.';
+
+  @override
+  String get errSignedPdf =>
+      'ملف PDF هذا موقَّع رقميًا — أي تعديل يُبطل التوقيع، فأُوقفت العملية.';
+
+  @override
+  String get errMalformedPdf =>
+      'ملف PDF تالف أو بنيته غير مدعومة، فتعذّرت قراءته بأمان.';
+
+  @override
+  String get pdfFontsUnsupported =>
+      'دعم PDF يبدّل الألوان المتجهية والنصوص فقط — الخطوط المضمّنة والصور لا تُعدَّل.';
+
+  @override
+  String get partPdfPages => 'صفحة PDF';
+
+  @override
+  String get partPdfXObject => 'عنصر رسومي';
 
   @override
   String get licensesTitle => 'رخص المكوّنات';
@@ -908,6 +931,9 @@ class LAr extends L {
 
   @override
   String get formatPptx => 'PowerPoint';
+
+  @override
+  String get formatPdf => 'PDF (ألوان فقط)';
 
   @override
   String get scopeFileOnly => 'خاصّ بهذا الملفّ';

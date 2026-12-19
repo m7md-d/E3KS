@@ -9,7 +9,7 @@ export 'openable_files_io.dart'
     if (dart.library.js_interop) 'openable_files_web.dart';
 
 /// امتدادات نعرضها في حوار الفتح ونقبلها بالإفلات.
-const List<String> openableExtensions = ['docx', 'pptx', 'ppsx', 'potx'];
+const List<String> openableExtensions = ['docx', 'pptx', 'ppsx', 'potx', 'pdf'];
 
 /// ملفٌّ وُجد في مجلد: مساره الكامل، ومساره النسبي تحت جذره.
 typedef FoundDocument = ({String path, String relative});

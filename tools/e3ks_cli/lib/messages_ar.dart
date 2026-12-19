@@ -80,6 +80,7 @@ const Map<ColorRole, String> roleNames = {
   ColorRole.runFill: 'خلفية نص',
   ColorRole.shadingPattern: 'نمط تظليل',
   ColorRole.border: 'حد',
+  ColorRole.shapeFill: 'تعبئة شكل',
   ColorRole.pageBackground: 'خلفية صفحة',
   ColorRole.graphics: 'رسوميات',
   ColorRole.themePalette: 'لوحة الثيم',
@@ -129,6 +130,11 @@ const Map<IssueCode, String> issueNames = {
   IssueCode.partNotFound: 'جزء مطلوب غير موجود في المستند.',
   IssueCode.encodeFailed: 'تعذّر بناء الملف الناتج.',
   IssueCode.unmatchedMapping: 'ألوان في خطتك لم توجد في المستند.',
+  IssueCode.unsupportedFormat: 'صيغة الملف غير مدعومة.',
+  IssueCode.foreignPartTouched: 'خلل داخلي: حاولت الصيغة لمس جزء لا تملكه.',
+  IssueCode.encryptedPdf: 'ملف PDF مشفّر أو محمي بكلمة مرور — لا يمكن تعديله.',
+  IssueCode.signedPdf: 'ملف PDF موقَّع رقميًا — تعديله يُبطل التوقيع.',
+  IssueCode.malformedPdf: 'ملف PDF تالف أو غير مدعوم البنية.',
 };
 
 String describeColor(HexColor color) =>
