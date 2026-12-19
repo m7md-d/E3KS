@@ -107,13 +107,14 @@ class _ColorDialogState extends State<_ColorDialog> {
 
     return Dialog(
       backgroundColor: Shade.surface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Metrics.radius),
         side: const BorderSide(color: Shade.border),
       ),
-      child: SizedBox(
-        width: 420,
-        child: Padding(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(Metrics.gutter),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -262,10 +263,16 @@ class _ColorDialogState extends State<_ColorDialog> {
               Row(
                 children: [
                   if (widget.current != null)
-                    TextButton(
-                      onPressed: () =>
-                          Navigator.of(context).pop(widget.original),
-                      child: Text(t.removeMapping),
+                    Flexible(
+                      child: TextButton(
+                        onPressed: () =>
+                            Navigator.of(context).pop(widget.original),
+                        child: Text(
+                          t.removeMapping,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
                   const Spacer(),
                   TextButton(

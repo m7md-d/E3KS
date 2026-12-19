@@ -164,6 +164,18 @@ abstract class L {
   /// **'الهويات المحفوظة'**
   String get tabIdentities;
 
+  /// No description provided for @tabIdentitiesShort.
+  ///
+  /// In ar, this message translates to:
+  /// **'الهويات'**
+  String get tabIdentitiesShort;
+
+  /// No description provided for @tabPreview.
+  ///
+  /// In ar, this message translates to:
+  /// **'المعاينة'**
+  String get tabPreview;
+
   /// No description provided for @identityColors.
   ///
   /// In ar, this message translates to:

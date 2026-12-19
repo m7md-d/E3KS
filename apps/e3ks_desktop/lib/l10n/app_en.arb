@@ -11,6 +11,8 @@
   "tabColors": "Colours",
   "tabFonts": "Fonts",
   "tabIdentities": "Saved identities",
+  "tabIdentitiesShort": "Identities",
+  "tabPreview": "Preview",
   "identityColors": "Content colours",
   "identityColorsHint": "Colours that appear in the document's content.",
   "inheritedColors": "Inherited colours",

@@ -126,7 +126,7 @@ class _FocusBar extends StatelessWidget {
             style: text.bodyMedium?.copyWith(fontWeight: Type.semiBold),
           ),
           const SizedBox(width: 10),
-          Flexible(
+          Expanded(
             child: Text(
               caption,
               maxLines: 1,
@@ -134,7 +134,7 @@ class _FocusBar extends StatelessWidget {
               style: text.labelSmall?.copyWith(color: Shade.mirror),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           Text(
             active ? '${cursor < 0 ? 0 : cursor + 1} / $matches' : t.noMatches,
             textDirection: TextDirection.ltr,

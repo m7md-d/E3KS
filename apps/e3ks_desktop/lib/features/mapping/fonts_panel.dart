@@ -204,15 +204,19 @@ class _FontChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                name,
-                // نرسم الاسم بالخطّ نفسه، أو ببديله المطابق مقاسيًّا: ما يراه
-                // المستخدم في الرقاقة هو ما ستُرسم به المعاينة.
-                style: TextStyle(
-                  fontFamily: previewFamily(name),
-                  fontSize: 13,
-                  color: selected ? Shade.mirror : Shade.text,
-                  fontWeight: selected ? Type.semiBold : Type.regular,
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  // نرسم الاسم بالخطّ نفسه، أو ببديله المطابق مقاسيًّا: ما يراه
+                  // المستخدم في الرقاقة هو ما ستُرسم به المعاينة.
+                  style: TextStyle(
+                    fontFamily: previewFamily(name),
+                    fontSize: 13,
+                    color: selected ? Shade.mirror : Shade.text,
+                    fontWeight: selected ? Type.semiBold : Type.regular,
+                  ),
                 ),
               ),
               // **العلامة عند الاختيار لا بعده.** من يختار خطًّا لا يُرسَم

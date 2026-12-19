@@ -39,6 +39,7 @@ import '../preview/preview_panel.dart';
 import '../settings/settings_sheet.dart';
 import 'document_tabs.dart';
 import 'export_result_sheet.dart';
+import 'mobile_workspace.dart';
 import 'sidebar.dart';
 
 class WorkspaceScreen extends StatefulWidget {
@@ -219,91 +220,116 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         onDragEntered: (_) => setState(() => _dragging = true),
         onDragExited: (_) => setState(() => _dragging = false),
         onDragDone: _dropped,
-        child: Column(
-          children: [
-            Entrance(
-              child: _TopBar(
-                frame: widget.frame,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < mobileWorkspaceBreakpoint) {
+              return MobileWorkspace(
                 store: store,
                 settings: widget.settings,
+                fonts: widget.fonts,
+                exporting: _exporting,
+                controls: _controls(store),
+                preview: PreviewPanel(
+                  store: store,
+                  onOpen: _open,
+                  onBrowse: _browse,
+                  dragging: _dragging,
+                ),
                 onSettings: () =>
                     showSettings(context, widget.fonts, widget.settings),
-                onOpenFolder: _browseFolder,
-                exporting: _exporting,
+                onBrowse: _browse,
+                onBrowseFolder: _browseFolder,
                 onExport: _export,
                 onExportSet: () => showSetExport(context, store),
-                onBrowse: _browse,
-                onClose: store.closeTab,
-              ),
-            ),
-            DocumentTabs(store: store, onAdd: _browse),
-            Expanded(
-              // التخطيط يتكيّف مع عرض النافذة: المساحة الفائضة للمعاينة،
-              // والشحّ يُقتطع من الشريط الجانبي أولًا ثم من لوحة التحكّم.
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
-                  final compactSidebar = width < 1340;
-                  final controlsWidth = width < 1280 ? 370.0 : 430.0;
-                  // اللوحات تتشكّل بالترتيب الذي تُقرأ به: التنقّل، ثم
-                  // أدوات العمل، ثم المعاينة. مرّةً واحدة عند الدخول —
-                  // `Entrance` لا يعيد الحركة مع إعادة البناء.
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Entrance(
-                        order: 1,
-                        child: Sidebar(
-                          store: store,
-                          compact: compactSidebar,
-                          onAddFiles: _browse,
-                          onAddFolder: supportsLocalFolders
-                              ? _browseFolder
-                              : null,
-                        ),
-                      ),
-                      Entrance(
-                        order: 2,
-                        child: SizedBox(
-                          width: controlsWidth,
-                          child: _controls(store),
-                        ),
-                      ),
-                      const VerticalDivider(width: 1, color: Shade.border),
-                      Expanded(
-                        child: Entrance(
-                          order: 3,
-                          child: Column(
-                            children: [
-                              // إشعار الخطوط فوق المعاينة مباشرةً: مكانه حيث
-                              // يقع أثره، لا في ركن بعيد.
-                              if (store.hasDocument)
-                                FontNotice(
-                                  service: widget.fonts,
-                                  onDetails: () => showSettings(
-                                    context,
-                                    widget.fonts,
-                                    widget.settings,
-                                  ),
-                                ),
-                              Expanded(
-                                child: PreviewPanel(
-                                  store: store,
-                                  onOpen: _open,
-                                  onBrowse: _browse,
-                                  dragging: _dragging,
-                                ),
-                              ),
-                            ],
+              );
+            }
+            return Column(
+              children: [
+                Entrance(
+                  child: _TopBar(
+                    frame: widget.frame,
+                    store: store,
+                    settings: widget.settings,
+                    onSettings: () =>
+                        showSettings(context, widget.fonts, widget.settings),
+                    onOpenFolder: _browseFolder,
+                    exporting: _exporting,
+                    onExport: _export,
+                    onExportSet: () => showSetExport(context, store),
+                    onBrowse: _browse,
+                    onClose: store.closeTab,
+                  ),
+                ),
+                DocumentTabs(store: store, onAdd: _browse),
+                Expanded(
+                  // التخطيط يتكيّف مع عرض النافذة: المساحة الفائضة للمعاينة،
+                  // والشحّ يُقتطع من الشريط الجانبي أولًا ثم من لوحة التحكّم.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final compactSidebar = width < 1340;
+                      final controlsWidth = width < 1280 ? 370.0 : 430.0;
+                      // اللوحات تتشكّل بالترتيب الذي تُقرأ به: التنقّل، ثم
+                      // أدوات العمل، ثم المعاينة. مرّةً واحدة عند الدخول —
+                      // `Entrance` لا يعيد الحركة مع إعادة البناء.
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Entrance(
+                            order: 1,
+                            child: Sidebar(
+                              store: store,
+                              compact: compactSidebar,
+                              onAddFiles: _browse,
+                              onAddFolder: supportsLocalFolders
+                                  ? _browseFolder
+                                  : null,
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
+                          Entrance(
+                            order: 2,
+                            child: SizedBox(
+                              width: controlsWidth,
+                              child: _controls(store),
+                            ),
+                          ),
+                          const VerticalDivider(width: 1, color: Shade.border),
+                          Expanded(
+                            child: Entrance(
+                              order: 3,
+                              child: Column(
+                                children: [
+                                  // إشعار الخطوط فوق المعاينة مباشرةً: مكانه حيث
+                                  // يقع أثره، لا في ركن بعيد.
+                                  if (store.hasDocument)
+                                    FontNotice(
+                                      service: widget.fonts,
+                                      onDetails: () => showSettings(
+                                        context,
+                                        widget.fonts,
+                                        widget.settings,
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: PreviewPanel(
+                                      store: store,
+                                      onOpen: _open,
+                                      onBrowse: _browse,
+                                      dragging: _dragging,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

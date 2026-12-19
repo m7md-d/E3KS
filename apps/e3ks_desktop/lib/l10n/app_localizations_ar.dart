@@ -44,6 +44,12 @@ class LAr extends L {
   String get tabIdentities => 'الهويات المحفوظة';
 
   @override
+  String get tabIdentitiesShort => 'الهويات';
+
+  @override
+  String get tabPreview => 'المعاينة';
+
+  @override
   String get identityColors => 'ألوان المحتوى';
 
   @override

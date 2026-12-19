@@ -99,6 +99,7 @@ class PreviewToolbar extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
+          final compact = width < 460;
           // العتبات مقيسة لا مقدَّرة: المجموعة الثابتة (قبل/بعد + التنقّل +
           // منتقي اللون + مفتاح العلامات) تشغل الأساس، وكل أداة بعدها تُضيف
           // عرضها إلى عتبتها. اختبار الشاشات الضيّقة يحرسها من الانحراف.
@@ -113,15 +114,17 @@ class PreviewToolbar extends StatelessWidget {
                 options: [t.before, t.after],
                 selected: store.showAfter && enabled ? 1 : 0,
                 enabled: enabled,
+                compact: compact,
                 onSelect: (i) => store.setShowAfter(i == 1),
               ),
-              const _Sep(),
+              _Sep(compact: compact),
               // أهمّ أداة مراجعة: لا يبحث المستخدم عن تغييره في ٤٠٠ فقرة.
               Flexible(
                 child: _Stepper(
                   count: changeCount,
                   cursor: cursor,
                   onStep: onStep,
+                  showLabel: width >= 350,
                 ),
               ),
               const SizedBox(width: 6),
@@ -177,8 +180,8 @@ class PreviewToolbar extends StatelessWidget {
                   onFit: onFit,
                 ),
               ],
-              const Spacer(),
-              if (showSections)
+              if (showSections) ...[
+                const Spacer(),
                 AppMenuButton<int>(
                   tooltip: t.jumpToSection,
                   onSelected: onSection,
@@ -191,6 +194,7 @@ class PreviewToolbar extends StatelessWidget {
                     label: t.jumpToSection,
                   ),
                 ),
+              ],
             ],
           );
         },
@@ -204,11 +208,13 @@ class _Stepper extends StatelessWidget {
     required this.count,
     required this.cursor,
     required this.onStep,
+    this.showLabel = true,
   });
 
   final int count;
   final int cursor;
   final void Function(int delta)? onStep;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -228,18 +234,22 @@ class _Stepper extends StatelessWidget {
           tooltip: t.nextChange,
           onTap: active && cursor < count - 1 ? () => onStep!(1) : null,
         ),
-        const SizedBox(width: 8),
-        // النصّ قد يطول بالعربية («لا تغييرات») — يُقصّ ولا يدفع الشريط.
-        Flexible(
-          child: Text(
-            active ? '${cursor < 0 ? 0 : cursor + 1} / $count' : t.noChangesYet,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: active ? Shade.textMuted : Shade.textFaint,
+        if (showLabel) ...[
+          const SizedBox(width: 8),
+          // النصّ قد يطول بالعربية («لا تغييرات») — يُقصّ ولا يدفع الشريط.
+          Flexible(
+            child: Text(
+              active
+                  ? '${cursor < 0 ? 0 : cursor + 1} / $count'
+                  : t.noChangesYet,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: active ? Shade.textMuted : Shade.textFaint,
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -405,13 +415,15 @@ class _Chip extends StatelessWidget {
 }
 
 class _Sep extends StatelessWidget {
-  const _Sep();
+  const _Sep({this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Container(
     width: 1,
     height: 20,
-    margin: const EdgeInsets.symmetric(horizontal: 12),
+    margin: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
     color: Shade.border,
   );
 }
@@ -423,12 +435,14 @@ class _Segmented extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.enabled = true,
+    this.compact = false,
   });
 
   final List<String> options;
   final int selected;
   final ValueChanged<int> onSelect;
   final bool enabled;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -450,8 +464,8 @@ class _Segmented extends StatelessWidget {
               onTap: enabled ? () => onSelect(i) : null,
               child: AnimatedContainer(
                 duration: Motion.quick,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 12 : 20,
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(

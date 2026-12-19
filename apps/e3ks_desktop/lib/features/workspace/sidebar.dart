@@ -95,7 +95,7 @@ class Sidebar extends StatelessWidget {
               onAddFolder: onAddFolder,
             ),
           ),
-          _DocumentFacts(store: store),
+          DocumentFacts(store: store),
         ],
       ),
     );
@@ -188,8 +188,8 @@ class _NavItem extends StatelessWidget {
 }
 
 /// حقائق المستند: ما وجدناه فيه. تبني ثقة المستخدم بأننا قرأناه فعلًا.
-class _DocumentFacts extends StatelessWidget {
-  const _DocumentFacts({required this.store});
+class DocumentFacts extends StatelessWidget {
+  const DocumentFacts({super.key, required this.store});
   final WorkspaceStore store;
 
   @override

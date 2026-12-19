@@ -27,13 +27,13 @@ Future<void> showSettings(
   context,
   (_) => Dialog(
     backgroundColor: Shade.surface,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(Metrics.radius),
       side: const BorderSide(color: Shade.border),
     ),
-    child: SizedBox(
-      width: 620,
-      height: 560,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 620, maxHeight: 560),
       child: _SettingsBody(fonts: fonts, settings: settings),
     ),
   ),

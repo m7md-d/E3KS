@@ -44,6 +44,12 @@ class LEn extends L {
   String get tabIdentities => 'Saved identities';
 
   @override
+  String get tabIdentitiesShort => 'Identities';
+
+  @override
+  String get tabPreview => 'Preview';
+
+  @override
   String get identityColors => 'Content colours';
 
   @override

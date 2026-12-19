@@ -11,6 +11,8 @@
   "tabColors": "الألوان",
   "tabFonts": "الخطوط",
   "tabIdentities": "الهويات المحفوظة",
+  "tabIdentitiesShort": "الهويات",
+  "tabPreview": "المعاينة",
   "identityColors": "ألوان المحتوى",
   "identityColorsHint": "ألوان تظهر في محتوى المستند.",
   "inheritedColors": "ألوان موروثة",

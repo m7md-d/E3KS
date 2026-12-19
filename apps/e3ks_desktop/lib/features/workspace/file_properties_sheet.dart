@@ -70,6 +70,7 @@ class _Properties extends StatelessWidget {
 
     return Dialog(
       backgroundColor: Shade.surface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Metrics.radius),
         side: const BorderSide(color: Shade.border),

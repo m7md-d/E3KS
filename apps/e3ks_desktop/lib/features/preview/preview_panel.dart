@@ -150,13 +150,20 @@ class _PreviewPanelState extends State<PreviewPanel> {
     super.dispose();
   }
 
+  double _marginFor(double available) => available < 500 ? 12.0 : _sheetMargin;
+
   /// التكبير الذي يجعل أعرض ورقة تملأ اللوحة تمامًا.
+  ///
+  /// على الشاشات الضيّقة (الجوال) يسمح بالتصغير حتى 0.3 حتى لا تضطر الورقة
+  /// للتمرير الأفقي، بينما تبقى درجات التكبير اليدوية كما هي.
   double _fitZoom(double available, double widestPt) {
     if (widestPt <= 0) return 1;
-    final usable = available - _sheetMargin * 2;
-    if (usable <= 0) return zoomSteps.first;
+    final margin = _marginFor(available);
+    final usable = available - margin * 2;
+    final minZoom = available < 500 ? 0.3 : zoomSteps.first;
+    if (usable <= 0) return minZoom;
     return (usable / (widestPt * Metrics.pxPerPoint)).clamp(
-      zoomSteps.first,
+      minZoom,
       zoomSteps.last,
     );
   }
@@ -312,10 +319,11 @@ class _PreviewPanelState extends State<PreviewPanel> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final margin = _marginFor(constraints.maxWidth);
         final zoom = _fit ? _fitZoom(constraints.maxWidth, widestPt) : _zoom;
         final paperWidth = widestPt * zoom * Metrics.pxPerPoint;
         final contentWidth = math.max(
-          paperWidth + _sheetMargin * 2,
+          paperWidth + margin * 2,
           constraints.maxWidth,
         );
 
