@@ -31,31 +31,26 @@ jobs:
     uses: ./.github/workflows/checks.yml
 
   version:
-    name: اشتقاق الرقم
+    name: قراءة رقم الإصدار
     needs: verify
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.bump.outputs.version }}
+      version: ${{ steps.read.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
 
-      # **الآلة ترفع الخانة الأخيرة وحدها.** الخانة الأوسط والأولى تصفان أثر
-      # التغيير على المخرَج (`08` §1)، وهذا حكمٌ لا يُشتقّ من رسالة التزام.
-      # من أراد إصدارًا أكبر رفع الرقم بيده في الفرع، والمسار يحترمه.
-      - name: الرقم التالي
-        id: bump
+      # رقم الإصدار يرفعه المالك محليًّا فقط؛ المسار يقرؤه ويتحقّق من تطابقه
+      # في كل المواضع ولا يرفعه من تلقاء نفسه أبدًا.
+      - name: التحقّق من الرقم وقراءته
+        id: read
         run: |
           set -euo pipefail
-          LAST=$(git describe --tags --abbrev=0 2>/dev/null || true)
-          echo "آخر وسم: ${LAST:-لا شيء}"
-          VERSION=$(dart tools/release/bump_version.dart --next "$LAST")
-          echo "الإصدار القادم: $VERSION"
+          VERSION=$(dart tools/release/bump_version.dart --check)
+          echo "رقم الإصدار: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build:
@@ -99,12 +94,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libgtk-3-dev clang cmake pkg-config
-
-      # الرقم داخل الملف التنفيذي، فيُرفع في نسخة العامل قبل الترجمة.
-      # لا التزام هنا: النشر وحده يلتزم، وبعد نجاح الثلاث.
-      - name: رفع الرقم محليًّا
-        run: dart tools/release/bump_version.dart --set "$VERSION"
-        shell: bash
 
       - name: الحزم
         working-directory: apps/e3ks_desktop
@@ -216,48 +205,41 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: رفع الرقم والتزامه ووسمه
-        run: |
-          set -euo pipefail
-          dart tools/release/bump_version.dart --set "$VERSION"
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # الرقم قد يكون مرفوعًا في الفرع أصلًا ⇒ لا شيء يُلتزَم، والوسم يبقى.
-          git diff --quiet || git commit -am "chore(release): v$VERSION [skip ci]"
-          git tag "v$VERSION"
-          git push origin HEAD --tags
-
-      - name: إنشاء الإصدار
+      - name: الوسم ونشر الإصدار
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release create "v$VERSION" dist/* \
-            --title "E3KS v$VERSION" \
-            --generate-notes \
-            --notes "بناءات غير موقَّعة. على macOS: إعدادات النظام ← الخصوصية والأمان ← فتح على أي حال. على Windows: مزيد من المعلومات ← تشغيل على أي حال."
+          if [ -z "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
+            git tag "v$VERSION"
+            git push origin "v$VERSION"
+          fi
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/* --clobber
+          else
+            gh release create "v$VERSION" dist/* \
+              --title "E3KS v$VERSION" \
+              --generate-notes \
+              --notes "نسخة macOS موقَّعة وموثَّقة. على Windows (غير موقَّعة): مزيد من المعلومات ← تشغيل على أي حال."
+          fi
 
-  # نشر نسخة الويب إلى Cloudflare Pages برفع مباشر (Direct Upload) دون إعطاء
+  # نشر نسخة الويب إلى Cloudflare Workers (Static Assets) برفع مباشر دون إعطاء
   # Cloudflare أي صلاحية وصول لحساب GitHub. يتطلّب سرّين في أسرار المستودع:
   # CLOUDFLARE_API_TOKEN و CLOUDFLARE_ACCOUNT_ID (واختياريًا متغيّر CLOUDFLARE_PAGES_PROJECT).
   deploy-web:
-    name: نشر الويب (Cloudflare Pages)
+    name: نشر الويب (Cloudflare Workers)
     needs: [version, publish]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'e3ks' }}
+      CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'e3ks' }}
     steps:
       - name: التحقّق من أسرار Cloudflare
         id: cf
@@ -278,10 +260,6 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
 
-      - name: رفع الرقم محليًّا
-        if: steps.cf.outputs.ready == 'true'
-        run: dart tools/release/bump_version.dart --set "$VERSION"
-
       - name: الحزم
         if: steps.cf.outputs.ready == 'true'
         working-directory: apps/e3ks_desktop
@@ -292,10 +270,10 @@ jobs:
         working-directory: apps/e3ks_desktop
         run: flutter build web --release
 
-      - name: رفع إلى Cloudflare Pages
+      - name: رفع إلى Cloudflare Workers
         if: steps.cf.outputs.ready == 'true'
         run: |
-          npx --yes wrangler@4 pages deploy apps/e3ks_desktop/build/web \
-            --project-name="$CLOUDFLARE_PAGES_PROJECT" \
-            --branch=main \
-            --commit-dirty=true
+          npx --yes wrangler@4 deploy \
+            --name="$CLOUDFLARE_WORKER_NAME" \
+            --assets=apps/e3ks_desktop/build/web \
+            --compatibility-date=2026-12-19
