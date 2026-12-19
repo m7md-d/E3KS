@@ -78,6 +78,8 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+          # أرشيف Flutter الرسمي لويندوز يُنشر بعنوان x64 فقط، والخطوة التالية تبدّل dart-sdk إلى ARM64.
+          architecture: ${{ matrix.platform == 'windows' && 'x64' || runner.arch }}
 
       - name: تفعيل Dart SDK لـ Windows ARM64
         if: matrix.platform == 'windows' && matrix.arch == 'arm64'
